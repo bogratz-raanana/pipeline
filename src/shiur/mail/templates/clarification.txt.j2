@@ -1,0 +1,12 @@
+{% import "_he.j2" as he %}{{ he.reply_marker }}
+
+שלום,
+קיבלתי את תשובתכם על {{ code }}, אך לא שיניתי דבר, כי צריך להבהיר:
+{% for reason in reasons %}
+- {{ he.clarify_texts.get(reason, "לא הצלחתי לעבד את התשובה, ולכן לא שיניתי דבר.") }}{% if reason == "playlist_unknown" and playlists %} הפלייליסטים הקיימים: {{ playlists | join(", ") }}.{% endif %}{% if reason in ("title_invalid", "title_number_mismatch") and titles %}
+{% for title in titles %}  {{ loop.index }}. {{ title }}
+{% endfor %}{% endif %}
+{% endfor %}
+נא להשיב שוב בקצרה, בראש המכתב, מעל השורה העליונה. לדוגמה:
+{{ he.reply_example }}
+הסרטון נשאר פרטי.

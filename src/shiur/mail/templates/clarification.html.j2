@@ -1,0 +1,17 @@
+{% import "_he.j2" as he %}<!doctype html>
+<html dir="rtl" lang="he">
+<head><meta charset="utf-8"><title>{{ code }}</title></head>
+<body dir="rtl" style="font-family: Arial, 'Segoe UI', sans-serif; font-size: 16px; line-height: 1.6; max-width: 640px; margin: 0 auto; text-align: right;">
+<p style="color:#888;font-size:13px;margin:0 0 12px 0;">{{ he.reply_marker }}</p>
+<p>שלום,</p>
+<p>קיבלתי את תשובתכם על <bdi>{{ code }}</bdi>, אך לא שיניתי דבר, כי צריך להבהיר:</p>
+<ul>
+{% for reason in reasons %}<li>{{ he.clarify_texts.get(reason, "לא הצלחתי לעבד את התשובה, ולכן לא שיניתי דבר.") }}{% if reason == "playlist_unknown" and playlists %} הפלייליסטים הקיימים: {{ playlists | join(", ") }}.{% endif %}{% if reason in ("title_invalid", "title_number_mismatch") and titles %}
+  <ol style="padding-right:24px;">{% for title in titles %}<li>{{ title }}</li>{% endfor %}</ol>{% endif %}</li>
+{% endfor %}
+</ul>
+<p>נא להשיב שוב בקצרה, בראש המכתב, מעל השורה העליונה. לדוגמה:<br>
+<span style="background:#f4f4f4;padding:2px 6px;">{{ he.reply_example }}</span></p>
+<p>הסרטון נשאר פרטי.</p>
+</body>
+</html>

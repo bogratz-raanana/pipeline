@@ -1,0 +1,16 @@
+{% import "_he.j2" as he %}{{ he.reply_marker }}
+
+שלום,
+כך הבנתי את תשובתכם על {{ code }}, וכך טיפלתי בה:
+{% for a in actions %}{% if a.type == "set_title" %}- נבחרה הכותרת: {{ a.value }}
+{% elif a.type == "set_playlist" %}- נבחר הפלייליסט: {{ playlists.get(a.value, a.value) }}
+{% elif a.type == "approve_item" %}- אושר: {{ he.item_names[a.item] }}
+{% elif a.type == "regenerate" %}- אכין גרסה חדשה של {{ he.item_names[a.item] }}{% if a.feedback %} (לפי ההערה: {{ a.feedback }}){% endif %}.
+{% elif a.type == "publish" %}- הסרטון מפורסם עכשיו.
+{% elif a.type == "hold_publish" %}- הפרסום בהמתנה{% if hold_reasons %}: {% for r in hold_reasons %}{{ he.hold_texts.get(r, r) }}{% if not loop.last %}; {% endif %}{% endfor %}{% endif %}{% if missing %}. עדיין חסר אישור ל: {% for m in missing %}{{ he.item_names[m] }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}.
+{% elif a.type == "not_a_lesson" %}- סומן כ’לא שיעור’ והוצא מהתור. הקבצים לא נמחקו.
+{% endif %}{% endfor %}
+{% if waits_for_new_version %}כשהגרסה החדשה תהיה מוכנה אשלח מכתב אישור נוסף. הסרטון נשאר פרטי עד שתכתבו שוב ‘פרסם’.
+{% elif published %}הסרטון ציבורי.
+{% else %}הסרטון נשאר פרטי.
+{% endif %}אם הבנתי לא נכון, השיבו על מכתב זה והסבירו.

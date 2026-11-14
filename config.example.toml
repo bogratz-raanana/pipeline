@@ -1,0 +1,17 @@
+# Copy to config.toml and edit. Every key is optional; the values shown are the defaults.
+
+[paths]
+# Where the state database, work files and fake adapters live.
+# Default: %LOCALAPPDATA%\ShiurPipeline  (kept outside any synced folder on purpose)
+# data_dir = "C:\\Users\\you\\AppData\\Local\\ShiurPipeline"
+
+[lessons]
+# Public code prefix: BM-2026-0001
+code_prefix = "BM"
+
+[retry]
+# A failing step is retried with exponential backoff, then the lesson is halted
+# ("needs_attention") and shown by `shiur status`.
+max_attempts = 5
+base_delay_s = 30
+max_delay_s = 3600

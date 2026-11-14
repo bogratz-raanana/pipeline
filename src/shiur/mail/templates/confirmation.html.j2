@@ -1,0 +1,23 @@
+{% import "_he.j2" as he %}<!doctype html>
+<html dir="rtl" lang="he">
+<head><meta charset="utf-8"><title>{{ code }}</title></head>
+<body dir="rtl" style="font-family: Arial, 'Segoe UI', sans-serif; font-size: 16px; line-height: 1.6; max-width: 640px; margin: 0 auto; text-align: right;">
+<p style="color:#888;font-size:13px;margin:0 0 12px 0;">{{ he.reply_marker }}</p>
+<p>שלום,</p>
+<p>כך הבנתי את תשובתכם על <bdi>{{ code }}</bdi>, וכך טיפלתי בה:</p>
+<ul>
+{% for a in actions %}{% if a.type == "set_title" %}<li>נבחרה הכותרת: <strong>{{ a.value }}</strong></li>
+{% elif a.type == "set_playlist" %}<li>נבחר הפלייליסט: <strong>{{ playlists.get(a.value, a.value) }}</strong></li>
+{% elif a.type == "approve_item" %}<li>אושר: {{ he.item_names[a.item] }}</li>
+{% elif a.type == "regenerate" %}<li>אכין גרסה חדשה של {{ he.item_names[a.item] }}{% if a.feedback %} (לפי ההערה: {{ a.feedback }}){% endif %}.</li>
+{% elif a.type == "publish" %}<li><strong>הסרטון מפורסם עכשיו.</strong></li>
+{% elif a.type == "hold_publish" %}<li>הפרסום בהמתנה{% if hold_reasons %}: {% for r in hold_reasons %}{{ he.hold_texts.get(r, r) }}{% if not loop.last %}; {% endif %}{% endfor %}{% endif %}{% if missing %}. עדיין חסר אישור ל: {% for m in missing %}{{ he.item_names[m] }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}.</li>
+{% elif a.type == "not_a_lesson" %}<li>סומן כ’לא שיעור’ והוצא מהתור. הקבצים לא נמחקו.</li>
+{% endif %}{% endfor %}
+</ul>
+{% if waits_for_new_version %}<p>כשהגרסה החדשה תהיה מוכנה אשלח מכתב אישור נוסף. הסרטון נשאר פרטי עד שתכתבו שוב ‘פרסם’.</p>
+{% elif published %}<p>הסרטון ציבורי.</p>
+{% else %}<p>הסרטון נשאר פרטי.</p>{% endif %}
+<p>אם הבנתי לא נכון, השיבו על מכתב זה והסבירו.</p>
+</body>
+</html>
