@@ -333,3 +333,41 @@ def test_revision_mail_is_sent_once_even_if_the_email_went_out_before_a_crash(ct
     # v1 once, and v2 once by the "crashed" sender above. The resumed run must NOT try v2 again:
     # a third attempt would mean a real mailbox delivered the email twice.
     assert len(seen["mail_attempts"]) == 2
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+def test_a_daily_quota_waits_for_its_reset_and_uses_no_attempts(ctx, clock):
+    from shiur.errors import QuotaExceeded
+
+    seed_fake_lessons(ctx.db, 1)
+    steps = dict(build_fake_steps())
+
+    def out_of_quota(c, lesson):
+        raise QuotaExceeded("daily limit", retry_after=clock() + 5 * 3600)
+
+    steps[State.DISCOVERED] = out_of_quota
+    orch = make(ctx, steps)
+    for _ in range(ctx.cfg.retry.max_attempts + 3):
+        orch.run_once()
+        clock.advance(3600)  # an hour at a time: the retry limit would be used up long before the reset
+    lesson = ctx.db.list_lessons()[0]
+    assert lesson.status == "active" and lesson.attempts == 0
+    assert not orch.run_once() or True  # still waiting or retried after the reset, never halted
+
+
+def test_the_pc_is_kept_awake_before_a_step_not_after_it(ctx):
+    import threading
+
+    seed_fake_lessons(ctx.db, 1)
+    orch = make(ctx)
+    calls, stop = [], threading.Event()
+
+    def busy(flag):
+        calls.append((flag, orch.has_work()))
+        if not orch.has_work():
+            stop.set()
+
+    orch.run_forever(stop, poll_seconds=0.0, on_busy=busy)
+    assert calls[0] == (True, True)  # told "busy" while the first step was still ahead

@@ -1,6 +1,6 @@
 # STATUS.md — where the work stopped
 
-Last updated: 2026-11-16 (laptop), checked against git (branch `phase1-skeleton`, last commit `bbc80f2`) and `uv run pytest` (1258 passed). Software installed on the LAPTOP only, with Shalev's OK: FFmpeg 9.0.2 (winget), faster-whisper + the ivrit.ai turbo model (~1.5 GB in the HuggingFace cache). `yt-dlp` ran via `uvx` only (nothing installed).
+Last updated: 2026-11-16 (laptop), checked against git (branch `phase1-skeleton`, last commit `bbc80f2`) and `uv run pytest` (1263 passed). Software installed on the LAPTOP only, with Shalev's OK: FFmpeg 9.0.2 (winget), faster-whisper + the ivrit.ai turbo model (~1.5 GB in the HuggingFace cache). `yt-dlp` ran via `uvx` only (nothing installed).
 
 Branch: `phase1-skeleton`
 
@@ -9,8 +9,9 @@ Branch: `phase1-skeleton`
 - Phase 9 — approval email (everything except the real Gmail connection)
 - Phase 10 — reply handling
 
-## Built after ad60bbe (committed with this update)
-- Reply answers survive a crash (`approval/apply.py`, `db.reply_result`, `approval/poller.py`) and the kill-and-resume test uses the real reply path (`tests/real_rig.py`, `tests/test_crash_real.py`, 3 new REPLY scenarios)
+## Built after aebb1ab (committed in the review-fixes commit) (from an independent code review of the three commits)
+- Fixed: `render()` reused the old `final.mp4` after a rejected cut (the re-cut would have re-uploaded the old video; the output is now remembered together with a key of its inputs); publish actions are keyed per video id (a re-cut video got no title/playlist/thumbnail); the approval email's thumbnail is the stored artifact, not the last file in the folder; a bad reply no longer blocks the replies behind it; a daily YouTube quota waits for the reset (no attempts used); the PC is kept awake BEFORE a long step (`Orchestrator.has_work`); wrong install hint for faster-whisper
+- Known, not fixed: `_learn` (title history) runs after the reply's transaction, so a crash right then loses that one lesson's learning; the "main recording" rule is copied in four places; the first chapter is forced to 00:00 (YouTube's rule) even if the AI's first topic starts later
 
 ## Built, committed in bbc80f2 on 2026-11-16 (all marked BUILT in `PLAN.md`; nothing is waiting to be committed)
 - Phase 7 — thumbnail: `src/shiur/thumbnail/`, `tests/test_thumbnail.py`

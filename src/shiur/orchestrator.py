@@ -16,7 +16,7 @@ from typing import Callable, Mapping, Protocol, Sequence
 from . import faults
 from .config import RetryConfig
 from .context import Context
-from .errors import DeviceGone, InvalidTransition, PermanentError, StateConflict
+from .errors import DeviceGone, InvalidTransition, PermanentError, QuotaExceeded, StateConflict
 from .guard import enforce_privacy
 from .models import Lesson, State, StepResult
 
@@ -46,18 +46,26 @@ class Orchestrator:
         self.steps = dict(steps)
         self.retry = retry
 
-    def run_once(self) -> bool:
-        """Process one runnable lesson. Returns False when nothing is runnable right now."""
+    def _runnable(self) -> list[Lesson]:
         db = self.ctx.db
         states = self.steps.keys()
         for gate in self.gates:
             states = states - gate.blocked_states()
         # A gate may also hold back one particular lesson (`holds`), for example while the owner
         # has not yet chosen whether to transcribe it; other lessons carry on meanwhile.
-        runnable = [
+        return [
             l for l in db.runnable(self.ctx.clock(), states)
             if not any(getattr(g, "holds", lambda _l: False)(l) for g in self.gates)
         ]
+
+    def has_work(self) -> bool:
+        """Is a lesson runnable right now? (The service keeps the PC awake before a long step, not after it.)"""
+        return bool(self._runnable())
+
+    def run_once(self) -> bool:
+        """Process one runnable lesson. Returns False when nothing is runnable right now."""
+        db = self.ctx.db
+        runnable = self._runnable()
         if not runnable:
             return False
         lesson = runnable[0]
@@ -68,6 +76,10 @@ class Orchestrator:
             result = step(self.ctx, lesson)
         except PermanentError as exc:
             self._failed(lesson, str(exc), retryable=False)
+        except QuotaExceeded as exc:  # a daily limit: wait for its reset instead of using up attempts
+            wait = max(60.0, (exc.retry_after or 0.0) - self.ctx.clock()) if exc.retry_after else 3600.0
+            log.warning("%s: YouTube quota reached, waiting %.0f s", lesson.code, wait)
+            db.record_wait(lesson.id, lesson.state, str(exc), wait)
         except DeviceGone as exc:
             log.info("%s: waiting for the phone: %s", lesson.code, exc)
             db.record_wait(lesson.id, lesson.state, str(exc), min(30.0, self.retry.max_delay_s))
@@ -132,6 +144,8 @@ class Orchestrator:
                     before_cycle()  # for example: look at the phone for new videos
                 except Exception:  # noqa: BLE001 - a problem there must never stop the pipeline
                     log.exception("before_cycle failed")
+            if on_busy is not None and self.has_work():
+                on_busy(True)  # BEFORE the step: a long render must not be put to sleep halfway
             worked = self.run_once()
             if on_busy is not None:
                 on_busy(worked)

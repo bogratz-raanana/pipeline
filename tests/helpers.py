@@ -16,6 +16,11 @@ def _without_random_ids(data: str) -> str:
     return json.dumps(d, sort_keys=True)
 
 
+def _without_video_id(key: str) -> str:
+    """Publish actions are keyed per video (details:CODE:VIDEO:hash); video ids are random per run."""
+    return re.sub(r"^(details|playlist|thumbnail):([^:]+):[0-9a-f]{12}:", r"\1:\2:<video>:", key)
+
+
 def snapshot(data_dir: Path) -> dict:
     con = sqlite3.connect(data_dir / "state.db")
     con.row_factory = sqlite3.Row
@@ -42,8 +47,10 @@ def snapshot(data_dir: Path) -> dict:
             )
         ]
         actions = [
-            (r["key"], r["status"]) for r in con.execute("SELECT key, status FROM actions ORDER BY key")
+            (_without_video_id(r["key"]), r["status"])
+            for r in con.execute("SELECT key, status FROM actions ORDER BY key")
         ]
+        actions.sort()
         recordings = con.execute("SELECT COUNT(*) FROM recordings").fetchone()[0]
     finally:
         con.close()

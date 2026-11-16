@@ -150,3 +150,25 @@ def test_a_confirmation_lost_to_a_crash_is_sent_on_the_next_round(ctx):
     mails = [m for m in ctx.mailbox.attempts() if ".confirm." in m]
     assert len(mails) == 1 and len(llm.prompts) == 1  # the answer exists now, and the AI was asked once
     assert p.poll() == 0 and len([m for m in ctx.mailbox.attempts() if ".confirm." in m]) == 1
+
+
+def test_one_bad_email_does_not_block_the_ones_after_it(ctx, monkeypatch):
+    from shiur.approval import poller as poller_module
+    from shiur.errors import PermanentError
+
+    lesson, _ = ready(ctx)
+    drop(ctx, lesson, "a.txt", "first", mid="<r1@mail>")
+    drop(ctx, lesson, "b.txt", "Title 1. Playlist OK. Thumbnail OK. Publish.", mid="<r2@mail>")
+    real = poller_module.process_reply
+
+    def process(c, env, interpreter, policy):
+        if env.message_id == "<r1@mail>":
+            raise PermanentError("cannot handle this one")
+        return real(c, env, interpreter, policy)
+
+    monkeypatch.setattr(poller_module, "process_reply", process)
+    p, _ = poller(ctx, approve_all())
+    assert p.poll() == 1  # the second was handled although the first fails
+    assert ctx.db.get_lesson(lesson.id).state == State.PUBLISH_APPROVED
+    assert (ctx.mailbox.inbox / "a.txt").is_file()  # the bad one stays unread
+    assert p.poll() == 0 and p._failed == {"<r1@mail>"}  # and is not logged again every round

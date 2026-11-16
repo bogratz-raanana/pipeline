@@ -17,7 +17,7 @@ from typing import Callable
 
 from .. import faults
 from ..context import Context
-from ..errors import ShiurError
+from ..errors import RetryableError
 from ..mail.compose import Addresses, compose_clarification, compose_confirmation
 from .apply import ApplyResult, result_from_json
 from .handler import find_lesson_code, process_reply
@@ -43,6 +43,7 @@ class ReplyPoller:
         self.on_result = on_result
         self.quiet = quiet  # Shabbat and Yom Tov: no emails go out, so replies wait unread in the mailbox
         self._last: float | None = None
+        self._failed: set[str] = set()
 
     def __call__(self) -> None:
         if self.quiet is not None and self.quiet():
@@ -64,11 +65,13 @@ class ReplyPoller:
                 faults.crash_point("after_apply")  # recorded, nothing sent yet
                 self._answer(env, result)
                 faults.crash_point("after_send")  # sent, not yet marked read
-            except ShiurError as exc:  # AI or mail service unavailable: leave it unread, try later
+            except RetryableError as exc:  # AI or mail service unavailable: leave it unread, try later
                 log.warning("reply %s not handled yet: %s", env.message_id, exc)
                 break
             except Exception:  # noqa: BLE001 - one bad email must not stop the others or the service
-                log.exception("reply %s could not be handled", env.message_id)
+                if env.message_id not in self._failed:  # logged once, not every round
+                    log.exception("reply %s could not be handled", env.message_id)
+                    self._failed.add(env.message_id)
                 continue
             self.ctx.mailbox.mark_read(env.message_id)
             handled += 1

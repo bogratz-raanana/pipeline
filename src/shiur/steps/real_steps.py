@@ -233,7 +233,7 @@ def step_ready_for_review(ctx: Context, lesson: Lesson) -> StepResult:
     offered, trim = lesson.data["offered"], lesson.data["trim"]
     catalog = ctx.catalog
     playlist_name = catalog.playlists.get(meta["playlist_id"] or "", "") if catalog else ""
-    thumbs = sorted((work / "thumbnail").glob("*")) if (work / "thumbnail").is_dir() else []
+    first_thumb = ctx.db.latest_artifact(lesson.id, "thumbnail")
     content = ApprovalContent(
         code=lesson.code, version=1, subject_title=meta["titles"][0], video_name=lesson.code,
         preview_url=f"https://www.youtube.com/watch?v={lesson.youtube_video_id}",
@@ -243,7 +243,7 @@ def step_ready_for_review(ctx: Context, lesson: Lesson) -> StepResult:
         trim_start=trim["start"] if trim["trimmed_start"] else None,
         trim_end=trim["end"] if trim["trimmed_end"] else None,
         warnings=[*lesson.data.get("warnings", []), *trim["flags"], *offered["flags"]],
-        thumbnail_path=thumbs[-1] if thumbs else None,
+        thumbnail_path=Path(first_thumb["path"]) if first_thumb else None,
         thumbnail_is_placeholder=bool(offered.get("thumbnail_is_placeholder")),
     )
     m = ctx.cfg.mail
@@ -357,7 +357,7 @@ def _revision_email(
         artifacts.append(ArtifactSpec("thumbnail", thumb_path, revision=version))
         faults.crash_point("after_effect")
 
-    thumbs = sorted((work / "thumbnail").glob("*")) if (work / "thumbnail").is_dir() else []
+    latest_thumb = ctx.db.latest_artifact(lesson.id, "thumbnail")
     catalog = ctx.catalog
     trim = lesson.data["trim"]
     sent = list(lesson.data.get("sent_message_ids", []))
@@ -373,7 +373,7 @@ def _revision_email(
         trim_end=trim["end"] if trim["trimmed_end"] else None,
         warnings=[*lesson.data.get("warnings", []), *trim["flags"], *merged["flags"], *notes,
                   *(["previous_video_private"] if lesson.data.get("previous_video_ids") else [])],
-        thumbnail_path=thumb_path or (thumbs[-1] if thumbs else None),
+        thumbnail_path=thumb_path or (Path(latest_thumb["path"]) if latest_thumb else None),
         thumbnail_is_placeholder=bool(offered.get("thumbnail_is_placeholder")),
         revised=[i for i in ("title", "description", "shorts", "playlist", "thumbnail", "trim") if i in revise],
         feedback=revise, approved_items=[k for k in dict(lesson.data.get("approved", {}))],
@@ -425,11 +425,11 @@ def step_publish_approved(ctx: Context, lesson: Lesson) -> StepResult:
         return ctx.actions.perform(key, kind, fresh.id, do=do, idempotent=True)
 
     content = hashlib.sha256(f"{fresh.chosen_title}\0{description}".encode("utf-8")).hexdigest()[:12]
-    once(f"details:{lesson.code}:{content}", "details",
+    once(f"details:{lesson.code}:{video_id}:{content}", "details",
          lambda: host.update_metadata(video_id, fresh.chosen_title, description) or True)
-    once(f"playlist:{lesson.code}:{fresh.playlist_id}", "playlist",
+    once(f"playlist:{lesson.code}:{video_id}:{fresh.playlist_id}", "playlist",
          lambda: host.add_to_playlist(video_id, fresh.playlist_id))
-    once(f"thumbnail:{lesson.code}:{thumb['sha256'][:12]}", "thumbnail",
+    once(f"thumbnail:{lesson.code}:{video_id}:{thumb['sha256'][:12]}", "thumbnail",
          lambda: host.set_thumbnail(video_id, Path(thumb["path"])) or True)
     # "Public" is deliberately NOT in the action log: a record from an earlier publication (before a
     # cancel) must never suppress a later one. The remote state is read every time.

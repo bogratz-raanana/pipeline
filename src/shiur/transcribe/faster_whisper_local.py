@@ -21,7 +21,7 @@ def _default_model_factory(cfg: TranscribeConfig) -> Any:
     try:
         from faster_whisper import WhisperModel
     except ImportError as e:
-        raise PermanentError("faster-whisper is not installed (uv sync --group phase0)") from e
+        raise PermanentError("faster-whisper is not installed (run `uv sync`)") from e
     return WhisperModel(cfg.model, device="cpu", compute_type="int8", cpu_threads=cfg.threads)
 
 

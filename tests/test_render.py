@@ -246,3 +246,12 @@ def test_output_is_tagged_bt709():
     inputs, g, maps = graph(edl())
     cmd = build_command("ffmpeg", inputs, g, maps, Path("o.mp4"), CFG, "libx264")
     assert cmd[cmd.index("-color_trc") + 1] == "bt709" and cmd[cmd.index("-colorspace") + 1] == "bt709"
+
+
+def test_a_different_edit_list_is_rendered_again_even_if_the_old_output_is_intact(tmp_path):
+    """A rejected cut is planned again into the same file name: the old video must not be reused."""
+    ff = FakeFfmpeg()
+    do_render(tmp_path, ff)
+    assert len(ff.calls) == 2
+    do_render(tmp_path, ff, e=Edl((Segment("A", 30.0, 3500.0),), intro="i.mp4"))
+    assert len(ff.calls) == 4

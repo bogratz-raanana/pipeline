@@ -89,3 +89,21 @@ def test_without_an_approved_title_or_playlist_nothing_is_published(rig):  # noq
     with pytest.raises(PermanentError):
         step_publish_approved(ctx, ctx.db.get_lesson(lesson.id))
     assert ctx.video_host.privacy(lesson.youtube_video_id) == "private"
+
+
+def test_a_re_cut_video_gets_its_own_details_even_if_the_content_is_the_same(rig):  # noqa: F811
+    """The remembered calls belong to one video: a new video (after a re-cut) must not skip them."""
+    ctx = rig
+    _, lesson = to_review(ctx)
+    ctx.video_host = Recording(ctx.cfg.fake_dir / "videos")
+    ctx.video_host.root.mkdir(parents=True, exist_ok=True)
+    approved = approve(ctx, lesson)
+    step_publish_approved(ctx, approved)
+    new_video = ctx.video_host.upload_private(f"{lesson.code}-r2", ctx.cfg.work_dir / lesson.code / "final.mp4")
+    ctx.db.set_state(lesson.code, State.AWAITING_REPLY, expected=State.PUBLISH_APPROVED, reason="test")
+    ctx.db.set_state(lesson.code, State.PUBLISH_APPROVED, expected=State.AWAITING_REPLY, reason="test")
+    ctx.db.conn.execute("UPDATE lessons SET youtube_video_id=? WHERE id=?", (new_video, lesson.id))
+    ctx.db.conn.commit()
+    step_publish_approved(ctx, ctx.db.get_lesson(lesson.id))
+    seen = ctx.video_host.details(new_video)
+    assert seen["title"] == "הכותרת שנבחרה" and seen["playlists"] == ["PL-G"] and seen["history"] == ["private", "public"]

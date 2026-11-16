@@ -11,6 +11,7 @@ values; the output is written under a temporary name and renamed when complete.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -175,6 +176,20 @@ def _probe_duration(path: Path) -> float:
         raise PermanentError(f"ffprobe could not read the duration of {path.name}") from e
 
 
+def _inputs_key(edl, sources, plans, has_audio, cfg) -> str:
+    """What the output was made from. A new cut (a different edit list) must never be answered with the
+    earlier file, even though that file is intact."""
+    stats = {}
+    for name, path in sorted(sources.items()):
+        try:
+            st = Path(path).stat()
+            stats[name] = (str(path), st.st_size, int(st.st_mtime))
+        except OSError:
+            stats[name] = (str(path), None, None)
+    text = repr((edl, stats, sorted(plans.items(), key=lambda kv: kv[0]), sorted(has_audio.items()), cfg))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def _sidecar(out: Path) -> Path:
     return out.with_name(out.name + ".sha256")
 
@@ -196,8 +211,9 @@ def render(
     intro = probe_duration(Path(edl.intro)) if edl.intro else 0.0
     result = RenderResult(out_path, intro, edl.body_duration)
     side = _sidecar(out_path)
-    if out_path.is_file() and side.is_file() and side.read_text().strip() == sha256_file(out_path):
-        return result  # already rendered and untouched since
+    key = _inputs_key(edl, sources, plans, has_audio, cfg)
+    if out_path.is_file() and side.is_file() and side.read_text().split() == [sha256_file(out_path), key]:
+        return result  # already rendered from these very inputs and untouched since
     ffmpeg = which("ffmpeg")
     if ffmpeg is None:
         raise PermanentError("ffmpeg was not found; install FFmpeg, then retry the lesson")
@@ -226,5 +242,5 @@ def render(
         tmp.unlink(missing_ok=True)
         raise RetryableError(f"ffmpeg render failed: {(last.stderr if last else '').strip()[-300:]}")
     replace_durably(tmp, out_path)
-    atomic_write_text(side, sha256_file(out_path))
+    atomic_write_text(side, f"{sha256_file(out_path)}\n{key}")
     return result
