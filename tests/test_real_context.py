@@ -57,3 +57,36 @@ def test_an_api_key_in_the_environment_gives_the_real_adapter(tmp_path, monkeypa
     catalog.write_text('{"rabbis": [], "playlists": [], "series": []}', encoding="utf-8")
     ctx = build_real_context(make(tmp_path, device_folder=str(phone), catalog_path=str(catalog)))
     assert isinstance(ctx.llm, ClaudeLLM)  # built, not called: no network is touched
+
+
+def test_the_production_context_needs_the_key_and_both_sign_ins(tmp_path):
+    import json
+
+    from shiur.context import build_production_context
+    from shiur.secrets import MemoryStore
+
+    store = MemoryStore()
+    phone, catalog = tmp_path / "phone", tmp_path / "catalog.json"
+    phone.mkdir()
+    catalog.write_text('{"rabbis": [], "playlists": [], "series": []}', encoding="utf-8")
+    cfg = make(tmp_path, device_folder=str(phone), catalog_path=str(catalog))
+    with pytest.raises(PermanentError, match="shiur secrets anthropic"):
+        build_production_context(cfg, store=store)
+    store.set("anthropic", "k")
+    with pytest.raises(PermanentError, match="shiur auth youtube"):
+        build_production_context(cfg, store=store)
+    store.set("youtube", "r1")
+    with pytest.raises(PermanentError, match="shiur auth gmail"):
+        build_production_context(cfg, store=store)
+    store.set("gmail", "r2")
+    with pytest.raises(PermanentError, match="google-client"):
+        build_production_context(cfg, store=store)
+    store.set("google-client", json.dumps({"client_id": "c", "client_secret": "s"}))
+
+    from shiur.llm.claude import ClaudeLLM
+    from shiur.mail.gmail import GmailMailbox
+    from shiur.youtube.client import YouTubeClient
+
+    ctx = build_production_context(cfg, store=store)  # builds everything, calls nothing
+    assert isinstance(ctx.llm, ClaudeLLM) and ctx.llm.api_key == "k"
+    assert isinstance(ctx.video_host, YouTubeClient) and isinstance(ctx.mailbox, GmailMailbox)

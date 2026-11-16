@@ -79,3 +79,36 @@ def build_real_context(cfg: Config, clock: Callable[[], float] = time.time, llm:
     ctx.catalog = load_catalog(Path(src.catalog_path))
     ctx.style_guide = load_style_guide(Path(src.style_guide_path) if src.style_guide_path else None)
     return ctx
+
+
+def build_production_context(cfg: Config, clock: Callable[[], float] = time.time, store=None) -> Context:
+    """The real thing: Claude, the channel on YouTube and the bot's Gmail, with the keys and sign-ins
+    from Windows Credential Manager (`shiur secrets ...`, `shiur auth ...`). The phone is still the
+    [source] folder until the iPhone reader exists."""
+    from .errors import PermanentError
+    from .llm.claude import ClaudeLLM
+    from .mail.gmail import GmailMailbox
+    from .oauth import StoredToken, load_client
+    from .secrets import default_store
+    from .youtube.client import DbUploadSessions, YouTubeClient
+    from .youtube.http import UrllibTransport
+    from .youtube.quota import QuotaLedger
+
+    store = store or default_store()
+    key = store.get("anthropic")
+    if not key:
+        raise PermanentError("no Anthropic key stored yet: run `shiur secrets anthropic`")
+    for name in ("youtube", "gmail"):
+        if not store.get(name):
+            raise PermanentError(f"not signed in to {name} yet: run `shiur auth {name}`")
+    oauth_client = load_client(store)
+    ctx = build_real_context(cfg, clock, llm=ClaudeLLM(api_key=key))
+    transport = UrllibTransport()
+    ctx.video_host = YouTubeClient(
+        transport, StoredToken(oauth_client, store, "youtube", transport=transport, clock=clock),
+        QuotaLedger(ctx.db, clock), DbUploadSessions(ctx.db),
+    )
+    ctx.mailbox = GmailMailbox(
+        StoredToken(oauth_client, store, "gmail", transport=transport, clock=clock), cfg.mail.to, transport=transport,
+    )
+    return ctx

@@ -242,6 +242,11 @@ def cmd_service(cfg: Config, _args: argparse.Namespace) -> int:
 
     stop = threading.Event()
     try:
+        if getattr(_args, "production", False):
+            from .context import build_production_context
+            from .steps.real_steps import build_real_steps
+
+            return run_service(cfg, stop, build_context=build_production_context, build_steps=build_real_steps)
         if getattr(_args, "real", False):
             from .context import build_real_context
             from .steps.real_steps import build_real_steps
@@ -261,6 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("service", help="run forever as the background service (Task Scheduler starts this)")
+    p.add_argument("--production", action="store_true", help="real Claude, YouTube and Gmail (needs `shiur secrets` and `shiur auth` first)")
     p.add_argument("--real", action="store_true", help="the real steps with the folder/Whisper context from [source]")
 
     sub.add_parser("status", help="counts per state, and lessons that need attention")
@@ -300,10 +306,87 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("file", type=Path)
     p.add_argument("--from", dest="start", type=float, default=None, help="start, in seconds")
     p.add_argument("--to", dest="end", type=float, default=None, help="end, in seconds")
+    p = sub.add_parser("secrets", help="keys and sign-ins in Windows Credential Manager (never printed)")
+    sp = p.add_subparsers(dest="action", required=True)
+    sp.add_parser("status", help="which secrets are stored (not their values)")
+    sp.add_parser("anthropic", help="store the Anthropic API key (asked for without echo)")
+    q = sp.add_parser("google-client", help="store the Google OAuth client from the downloaded client_secret_....json")
+    q.add_argument("file", type=Path)
+    q = sp.add_parser("delete", help="remove one stored secret")
+    q.add_argument("name", choices=SECRET_NAMES)
+    sub.add_parser("doctor", help="check that everything is in place for the real service (nothing is sent)")
+    p = sub.add_parser("auth", help="sign in to Google once in the browser")
+    p.add_argument("service", choices=("youtube", "gmail"))
     return parser
 
 
+SECRET_NAMES = ("anthropic", "youtube", "gmail", "google-client")
+
+
+def cmd_secrets(cfg: Config, args: argparse.Namespace) -> int:
+    """Keys and tokens live in Windows Credential Manager. This never prints one."""
+    import getpass
+
+    from .oauth import store_client_from_json
+    from .secrets import default_store
+
+    store = default_store()
+    if args.action == "status":
+        for name in SECRET_NAMES:
+            print(f"{name:14} {'stored' if store.get(name) else 'not set'}")
+        return 0
+    if args.action == "anthropic":
+        value = getpass.getpass("Paste the Anthropic API key (nothing is shown): ").strip()
+        if not value:
+            print("Nothing entered; nothing stored.")
+            return 1
+        store.set("anthropic", value)
+        print("Stored. It is kept in Windows Credential Manager, not in any file.")
+        return 0
+    if args.action == "google-client":
+        client = store_client_from_json(store, Path(args.file).read_text(encoding="utf-8"))
+        print(f"Stored the Google OAuth client ({client.client_id[:12]}...).")
+        return 0
+    if args.action == "delete":
+        store.delete(args.name)
+        print(f"{args.name} removed.")
+        return 0
+    return 1
+
+
+def cmd_doctor(cfg: Config, _args: argparse.Namespace) -> int:
+    """Is everything in place for `shiur service --production`? Nothing is sent and no secret is shown."""
+    from .doctor import BAD, OK, check
+    from .secrets import default_store
+
+    marks = {OK: "[ok]  ", "warn": "[warn]", BAD: "[FIX] "}
+    results = check(cfg, default_store())
+    for status, text in results:
+        print(f"{marks[status]} {text}")
+    problems = sum(1 for status, _ in results if status == BAD)
+    print()
+    print("Ready." if not problems else f"{problems} thing(s) to fix before `shiur service --production`.")
+    return 1 if problems else 0
+
+
+def cmd_auth(cfg: Config, args: argparse.Namespace) -> int:
+    """Sign in once in the browser: `youtube` as the channel account, `gmail` as the bot account."""
+    from .oauth import GMAIL_SCOPES, YOUTUBE_SCOPES, authorize, load_client
+    from .secrets import default_store
+
+    store = default_store()
+    scopes = YOUTUBE_SCOPES if args.service == "youtube" else GMAIL_SCOPES
+    who = "the CHANNEL account" if args.service == "youtube" else "the BOT Gmail account"
+    print(f"A browser window opens: sign in as {who} and allow access. (An 'unverified app' warning is expected.)")
+    authorize(load_client(store), scopes, store, args.service)
+    print(f"Signed in for {args.service}. The sign-in is kept in Windows Credential Manager.")
+    return 0
+
+
 COMMANDS = {
+    "doctor": cmd_doctor,
+    "secrets": cmd_secrets,
+    "auth": cmd_auth,
     "status": cmd_status,
     "list": cmd_list,
     "run": cmd_run,

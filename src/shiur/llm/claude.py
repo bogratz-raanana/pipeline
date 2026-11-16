@@ -52,7 +52,9 @@ class ClaudeLLM:
         client: Any = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
         effort: str = "high",
+        api_key: str | None = None,
     ) -> None:
+        self.api_key = api_key  # from the secret store; None = let the SDK look in the environment
         self.model = model
         self.max_tokens = max_tokens
         self.effort = effort
@@ -64,7 +66,8 @@ class ClaudeLLM:
                 import anthropic
             except ImportError as exc:
                 raise PermanentError("the 'anthropic' package is not installed (uv add anthropic)") from exc
-            self._client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY (or a logged-in profile)
+            # a stored key, else ANTHROPIC_API_KEY (or a logged-in profile)
+            self._client = anthropic.Anthropic(api_key=self.api_key) if self.api_key else anthropic.Anthropic()
         return self._client
 
     def complete_json(self, prompt: str, schema: dict[str, Any], *, model: str | None = None) -> Any:

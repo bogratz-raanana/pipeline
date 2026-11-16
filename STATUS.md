@@ -1,6 +1,6 @@
 # STATUS.md — where the work stopped
 
-Last updated: 2026-11-16 (laptop), checked against git (branch `phase1-skeleton`, last commit `bbc80f2`) and `uv run pytest` (1268 passed). Software installed on the LAPTOP only, with Shalev's OK: FFmpeg 9.0.2 (winget), faster-whisper + the ivrit.ai turbo model (~1.5 GB in the HuggingFace cache). `yt-dlp` ran via `uvx` only (nothing installed).
+Last updated: 2026-11-16 (laptop), checked against git (branch `phase1-skeleton`, last commit `bbc80f2`) and `uv run pytest` (1291 passed). Software installed on the LAPTOP only, with Shalev's OK: FFmpeg 9.0.2 (winget), faster-whisper + the ivrit.ai turbo model (~1.5 GB in the HuggingFace cache). `yt-dlp` ran via `uvx` only (nothing installed).
 
 Branch: `phase1-skeleton`
 
@@ -8,6 +8,12 @@ Branch: `phase1-skeleton`
 - Phase 1 — skeleton, state store, orchestrator
 - Phase 9 — approval email (everything except the real Gmail connection)
 - Phase 10 — reply handling
+
+## Phase 14 preparation (2026-11-16), written and tested without any account, committed
+- `secrets.py` (Windows Credential Manager through ctypes; tried for real with a throwaway entry), `oauth.py` (browser sign-in with PKCE, silent refresh: `StoredToken`), `mail/gmail.py` (`GmailMailbox` over the REST API, tested against a simulated Gmail, including through the reply poller), `context.build_production_context`, `doctor.py`
+- CLI: `shiur secrets status|anthropic|google-client FILE|delete NAME`, `shiur auth youtube|gmail`, `shiur doctor`, `shiur service --production`
+- `docs/GO_LIVE.md`: the step-by-step list. The first part is Shalev's own: Anthropic key, bot Gmail account, Google Cloud project, Desktop OAuth client. Then `uv add anthropic` (the package is still NOT installed), secrets, auth, config, doctor
+- NOT built: the iPhone reader (`ingest/afc_device.py`; needs the Phase 0 spike and the Apple Devices app), `tools/build_catalog.py`. NOT tried: any real Google or Anthropic call (the OAuth flow, Gmail Message-ID behaviour, `Authentication-Results`, the Claude adapter)
 
 ## Second review round (2026-11-16), fixed and committed
 - Trim planner: a start/end the AI gives outside the part of the transcript it was shown is ignored and flagged (`start_outside_excerpt`, `end_outside_excerpt`); before, a guessed cut at 25:00 of a 60-minute lesson passed the 50% rule
