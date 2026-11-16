@@ -1,6 +1,6 @@
 # STATUS.md — where the work stopped
 
-Last updated: 2026-11-16 (laptop), checked against git (branch `phase1-skeleton`, last commit `4bee1db`) and `uv run pytest` (1254 passed). Software installed on the LAPTOP only, with Shalev's OK: FFmpeg 9.0.2 (winget), faster-whisper + the ivrit.ai turbo model (~1.5 GB in the HuggingFace cache). `yt-dlp` ran via `uvx` only (nothing installed).
+Last updated: 2026-11-16 (laptop), checked against git (branch `phase1-skeleton`, last commit `bbc80f2`) and `uv run pytest` (1254 passed). Software installed on the LAPTOP only, with Shalev's OK: FFmpeg 9.0.2 (winget), faster-whisper + the ivrit.ai turbo model (~1.5 GB in the HuggingFace cache). `yt-dlp` ran via `uvx` only (nothing installed).
 
 Branch: `phase1-skeleton`
 
@@ -9,7 +9,7 @@ Branch: `phase1-skeleton`
 - Phase 9 — approval email (everything except the real Gmail connection)
 - Phase 10 — reply handling
 
-## Built, not committed (all marked BUILT in `PLAN.md`)
+## Built, committed in bbc80f2 on 2026-11-16 (all marked BUILT in `PLAN.md`; nothing is waiting to be committed)
 - Phase 7 — thumbnail: `src/shiur/thumbnail/`, `tests/test_thumbnail.py`
 - Phase 8 — YouTube adapter: `src/shiur/youtube/`, `tests/fake_youtube.py`, `tests/test_youtube.py`
 - Phase 11 — disk guard: `src/shiur/storage/disk_guard.py`, `tests/test_disk_guard.py`, `[disk]` in `config.example.toml`
