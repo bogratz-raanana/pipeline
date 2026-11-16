@@ -507,6 +507,16 @@ class Database:
 
     # ------------------------------------------------------------------ replies
 
+    def reply_result(self, message_id: str) -> dict[str, Any] | None:
+        """The stored outcome of an applied or questioned reply (None for an ignored or unknown one)."""
+        for row in self.conn.execute(
+            "SELECT detail FROM events WHERE kind IN ('reply_applied', 'reply_needs_clarification') ORDER BY id DESC"
+        ):
+            detail = json.loads(row["detail"])
+            if detail.get("message_id") == message_id:
+                return detail.get("result")
+        return None
+
     def message_seen(self, message_id: str) -> bool:
         row = self.conn.execute(
             "SELECT 1 FROM messages WHERE direction='in' AND message_id=?", (message_id,)

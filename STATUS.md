@@ -1,6 +1,6 @@
 # STATUS.md — where the work stopped
 
-Last updated: 2026-11-16 (laptop), checked against git (branch `phase1-skeleton`, last commit `bbc80f2`) and `uv run pytest` (1254 passed). Software installed on the LAPTOP only, with Shalev's OK: FFmpeg 9.0.2 (winget), faster-whisper + the ivrit.ai turbo model (~1.5 GB in the HuggingFace cache). `yt-dlp` ran via `uvx` only (nothing installed).
+Last updated: 2026-11-16 (laptop), checked against git (branch `phase1-skeleton`, last commit `bbc80f2`) and `uv run pytest` (1258 passed). Software installed on the LAPTOP only, with Shalev's OK: FFmpeg 9.0.2 (winget), faster-whisper + the ivrit.ai turbo model (~1.5 GB in the HuggingFace cache). `yt-dlp` ran via `uvx` only (nothing installed).
 
 Branch: `phase1-skeleton`
 
@@ -8,6 +8,9 @@ Branch: `phase1-skeleton`
 - Phase 1 — skeleton, state store, orchestrator
 - Phase 9 — approval email (everything except the real Gmail connection)
 - Phase 10 — reply handling
+
+## Built after ad60bbe (committed with this update)
+- Reply answers survive a crash (`approval/apply.py`, `db.reply_result`, `approval/poller.py`) and the kill-and-resume test uses the real reply path (`tests/real_rig.py`, `tests/test_crash_real.py`, 3 new REPLY scenarios)
 
 ## Built, committed in bbc80f2 on 2026-11-16 (all marked BUILT in `PLAN.md`; nothing is waiting to be committed)
 - Phase 7 — thumbnail: `src/shiur/thumbnail/`, `tests/test_thumbnail.py`
@@ -29,7 +32,7 @@ Branch: `phase1-skeleton`
 - Real PUBLISH_APPROVED step: `step_publish_approved` in `steps/real_steps.py` puts the approved title, description, playlist and thumbnail on the private video (each remembered per exact content, so repeats do nothing), and only then makes it public (public is never remembered: the remote state is read every time). `db.latest_artifact`. `tests/test_publish_real.py`; the kill test now also checks what ended up on each video. `build_real_steps` has no fake steps left
 - `shiur service --real`: `build_real_context` in `context.py` (folder-as-phone, Whisper, catalog, style guide from the new `[source]` config section) + `build_real_steps`. It refuses to start with a plain message until an AI connection is passed in (Phase 14, API key); YouTube and Gmail are still the fakes. `tests/test_real_context.py`
 - Claude adapter for the `LLM` port: `src/shiur/llm/claude.py` (`ClaudeLLM`, default `claude-opus-5-5`, schema shown in the prompt, JSON parsed from the reply, API errors sorted into retryable / auth / permanent, refusal = permanent). `build_real_context` uses it when `ANTHROPIC_API_KEY` is set. Tested only against a stand-in client (`tests/test_claude_llm.py`); the `anthropic` package is NOT installed or in `pyproject.toml` yet (`uv add anthropic` in Phase 14, with the key). Not used: server-side `fallbacks`
-- Replies are now READ by the service (found 2026-11-16: Phase 10 could interpret a reply, but nothing fetched mail): `approval/poller.py` (`ReplyPoller`: every `[mail] reply_poll_s`, `process_reply`, then a confirmation or question in the same thread, then `mark_read`; AI down = left unread, retried; quiet hours = not read; forged/unknown sender = no answer, no AI call), wired in `service.py` (`_reply_poller`, only when there is an AI). `[mail]` gained `trusted_authserv`, `require_dmarc`, `reply_poll_s`. Known gap: a crash between recording a reply and sending its confirmation loses only that confirmation email. `tests/test_reply_poller.py`. Real Gmail adapter still Phase 14
+- Replies are now READ by the service (found 2026-11-16: Phase 10 could interpret a reply, but nothing fetched mail): `approval/poller.py` (`ReplyPoller`: every `[mail] reply_poll_s`, `process_reply`, then a confirmation or question in the same thread, then `mark_read`; AI down = left unread, retried; quiet hours = not read; forged/unknown sender = no answer, no AI call), wired in `service.py` (`_reply_poller`, only when there is an AI). `[mail]` gained `trusted_authserv`, `require_dmarc`, `reply_poll_s`. No gap after a crash: the outcome is stored with the reply (`apply.result_to_json`, `db.reply_result`), so a confirmation not yet sent is rebuilt and sent on the next round, once. The kill-and-resume test now uses the real reply path (`REPLY:before_apply|after_apply|after_send`; the rig writes the owner's replies as inbox files). `tests/test_reply_poller.py`. Real Gmail adapter still Phase 14
 - `docs/RUNBOOK.md`: what to do when something is wrong (halted lesson, rejected video, interrupted action, quiet hours, disk). Written from the code, not from a real incident
 - The summary email is now sent by the service (it never was): `notify.DigestSchedule`, `[digest]` (daily after `hour`, weekly on `weekly_weekday`, not in quiet hours, once a day even across restarts; remembered in the db meta). Tests in `tests/test_service.py`. Goes to the fake outbox until real addresses (Phase 14)
 - Supporting edits: `orchestrator.py` (new `gates` and `on_busy`), `config.py`, `cli.py` (`shiur service`), `db.py`, `errors.py`, `ports.py`, `fakes/video_host.py`, `pyproject.toml` (+ `hdate`, `winotify`)

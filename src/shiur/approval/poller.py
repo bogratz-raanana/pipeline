@@ -6,8 +6,8 @@ For each new email: `process_reply` records the outcome in one transaction (the 
 applied twice), then a confirmation or a question goes out in the same thread, then the email is
 marked read. If the AI is down (RetryableError) the email stays unread and is tried again later,
 and the owner is not asked anything because of our own outage. A crash between recording and
-sending leaves the email unread; the next round sees it as already processed and only marks it read,
-so in that rare moment the confirmation email is lost (the change itself is not).
+sending leaves the email unread; the next round sees it as already processed, rebuilds the answer
+from the outcome stored with the reply, and sends it (once per Message-ID).
 """
 
 from __future__ import annotations
@@ -15,10 +15,11 @@ from __future__ import annotations
 import logging
 from typing import Callable
 
+from .. import faults
 from ..context import Context
 from ..errors import ShiurError
 from ..mail.compose import Addresses, compose_clarification, compose_confirmation
-from .apply import ApplyResult
+from .apply import ApplyResult, result_from_json
 from .handler import find_lesson_code, process_reply
 from .interpreter import ReplyInterpreter
 from .policy import Envelope, PolicyConfig
@@ -57,8 +58,12 @@ class ReplyPoller:
         handled = 0
         for env in self.ctx.mailbox.fetch_new():
             try:
+                faults.set_current("REPLY")
+                faults.crash_point("before_apply")
                 result = process_reply(self.ctx, env, self.interpreter, self.policy)
+                faults.crash_point("after_apply")  # recorded, nothing sent yet
                 self._answer(env, result)
+                faults.crash_point("after_send")  # sent, not yet marked read
             except ShiurError as exc:  # AI or mail service unavailable: leave it unread, try later
                 log.warning("reply %s not handled yet: %s", env.message_id, exc)
                 break
@@ -72,8 +77,13 @@ class ReplyPoller:
         return handled
 
     def _answer(self, env: Envelope, result: ApplyResult) -> None:
+        if result.status == "duplicate":  # recorded before a crash: the answer may not have gone out
+            stored = self.ctx.db.reply_result(env.message_id)
+            if stored is None:
+                return
+            result = result_from_json(stored)
         if result.status not in ("applied", "clarify"):
-            return  # ignored (not ours, not the owner) or already done: no email
+            return  # ignored (not ours, not the owner): no email
         code = find_lesson_code(env.subject)
         lesson = self.ctx.db.get_lesson(code)
         offered = dict(lesson.data.get("offered", {}))
@@ -90,4 +100,5 @@ class ReplyPoller:
                 lesson.code, title, result, self.addresses, reply_message_id=env.message_id,
                 thread_message_ids=thread, playlists=dict(offered.get("playlists", {})),
             )
-        self.ctx.mailbox.send(msg)  # once per Message-ID, so a repeat is harmless
+        if not self.ctx.mailbox.has(msg["Message-ID"]):  # after a crash it may already have gone out
+            self.ctx.mailbox.send(msg)

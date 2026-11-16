@@ -20,7 +20,11 @@ from types import SimpleNamespace as NS
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+from shiur.approval.interpreter import ReplyInterpreter  # noqa: E402
+from shiur.approval.policy import PolicyConfig  # noqa: E402
+from shiur.approval.poller import ReplyPoller  # noqa: E402
 from shiur.errors import PermanentError  # noqa: E402
+from shiur.mail.compose import Addresses  # noqa: E402
 from shiur.config import Config, RetryConfig, TranscribeConfig  # noqa: E402
 from shiur.context import build_fake_context  # noqa: E402
 from shiur.edit import render as render_mod  # noqa: E402
@@ -122,6 +126,55 @@ def build(data_dir: Path):
     return ctx
 
 
+OWNER = "owner@shiur.invalid"  # the default [mail] to
+AUTH = "mx.google.com; dkim=pass; dmarc=pass (p=NONE) header.from=shiur.invalid"
+REJECT_TITLE = "Title no. Thumbnail no."
+REJECT_CUT = "Cut no."
+APPROVE = "Title 1. Playlist OK. Thumbnail OK. Publish."
+
+
+def interpret(prompt):
+    """The owner's AI-read replies, scripted by what the reply says (the reply is inside the prompt)."""
+    def entry(verdict, quote, **kw):
+        return {"verdict": verdict, "quote": quote, **kw}
+
+    out = {"items": {}, "publish": "none", "publish_quote": "", "not_a_lesson": False,
+           "not_a_lesson_quote": "", "ambiguities": []}
+    if REJECT_TITLE in prompt:
+        out["items"] = {"title": entry("reject", "Title no", feedback="קצר יותר"),
+                        "thumbnail": entry("reject", "Thumbnail no", feedback="כהה")}
+    elif REJECT_CUT in prompt:
+        out["items"] = {"trim": entry("reject", "Cut no", feedback="חתכת יותר מדי בהתחלה")}
+    else:
+        out["items"] = {"title": entry("approve", "Title 1", choice=1), "playlist": entry("approve", "Playlist OK"),
+                        "thumbnail": entry("approve", "Thumbnail OK")}
+        out.update(publish="yes", publish_quote="Publish")
+    return out
+
+
+def write_reply(ctx, lesson) -> None:
+    """The owner's next email for this lesson, once: lesson_a's title is rejected first and lesson_b's
+    cut; every later round approves. A run that was killed and resumed finds the file already there."""
+    revision = int(lesson.data.get("revision", 1))
+    body = APPROVE
+    if revision == 1:
+        body = {"lesson_a.MOV": REJECT_TITLE, "lesson_b.MOV": REJECT_CUT}.get(which(ctx, lesson), APPROVE)
+    name = f"{lesson.code}-v{revision}.txt"
+    inbox = ctx.mailbox.inbox
+    if (inbox / name).exists() or (inbox / "read" / name).exists():
+        return
+    latest = lesson.data["sent_message_ids"][-1]
+    head = [
+        f"From: Rabbi <{OWNER}>", f"Subject: Re: [{lesson.code}] לאישור",
+        f"Message-ID: <rig-reply-{lesson.code}-v{revision}@mail>", f"In-Reply-To: {latest}",
+        "X-Thread-Id: T1", f"Authentication-Results: {AUTH}",
+    ]
+    text = "\n".join(head) + "\n\n" + body
+    tmp = inbox / (name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(inbox / name)
+
+
 def which(ctx, lesson) -> str:
     """The phone file of a lesson: lesson ids depend on discovery order, which a crash can change."""
     return Path(ctx.db.recordings_for(lesson.id)[0]["phone_path"]).name
@@ -132,31 +185,18 @@ def main(argv: list[str]) -> int:
     try:
         discover(ctx.db, ctx.device, ctx.clock, stable_seconds=0, recheck_seconds=0, sleep=lambda s: None)
         orchestrator = Orchestrator(ctx, build_real_steps(), ctx.cfg.retry)
+        poller = ReplyPoller(
+            ctx, ReplyInterpreter(ScriptedLLM(interpret)), PolicyConfig(frozenset({OWNER})),
+            Addresses(ctx.cfg.mail.sender, ctx.cfg.mail.to, ctx.cfg.mail.message_id_domain),
+        )
         orchestrator.run_until_idle()
-        while True:  # the owner approves every waiting lesson (like `shiur run --fake --auto-approve`)
+        for _round in range(20):  # the owner answers every waiting lesson; a reply that is never applied ends it
             waiting = ctx.db.list_lessons(states=[State.AWAITING_REPLY])
             if not waiting:
                 break
             for lesson in waiting:
-                if which(ctx, lesson) == "lesson_a.MOV" and int(lesson.data.get("revision", 1)) == 1:
-                    # the owner rejects the first lesson's title once; the second email is approved
-                    ctx.db.set_lesson_data(lesson.code, {"revise": {"title": "קצר יותר", "thumbnail": "כהה"}})
-                    ctx.db.set_state(lesson.code, State.REVISING, expected=State.AWAITING_REPLY, reason="rejected")
-                    continue
-                if which(ctx, lesson) == "lesson_b.MOV" and int(lesson.data.get("revision", 1)) == 1:
-                    # the owner rejects the second lesson's cut once: it is cut, rendered and uploaded again
-                    ctx.db.set_lesson_data(lesson.code, {"revise": {"trim": "חתכת יותר מדי בהתחלה"}})
-                    ctx.db.set_state(lesson.code, State.REVISING, expected=State.AWAITING_REPLY, reason="rejected")
-                    continue
-                # what an applied "title 1, playlist fine, publish" reply records, in one transaction
-                ctx.db.record_reply(
-                    lesson.id, State.AWAITING_REPLY, message_id=f"<rig-approve-{lesson.code}>", thread_id=None,
-                    subject="re", new_state=State.PUBLISH_APPROVED,
-                    updates={"chosen_title": lesson.data["offered"]["titles"][0],
-                             "playlist_id": lesson.data["offered"]["playlist_id"]},
-                    data_updates={"approved": {"title": True, "playlist": True, "thumbnail": True}},
-                    event_kind="reply_applied", detail={},
-                )
+                write_reply(ctx, lesson)
+            poller.poll()  # the real reply path: read, interpret, apply, confirm, mark read
             orchestrator.run_until_idle()
         for code in orchestrator.run_guard():
             print(f"privacy guard: {code}")

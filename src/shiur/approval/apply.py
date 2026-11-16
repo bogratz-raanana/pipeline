@@ -22,6 +22,27 @@ class ApplyResult:
     suggestion: tuple[str, float, tuple[str, ...]] | None = None
 
 
+def result_to_json(result: ApplyResult) -> dict:
+    """What the confirmation email needs, kept in the reply's event so that the email can still be
+    sent after a crash between recording the reply and sending the answer."""
+    return {
+        "status": result.status, "new_state": result.new_state.value if result.new_state else None,
+        "reasons": list(result.reasons), "missing": list(result.missing),
+        "actions": [[a.type, a.item, a.value, a.feedback] for a in result.actions],
+        "suggestion": [result.suggestion[0], result.suggestion[1], list(result.suggestion[2])]
+        if result.suggestion else None,
+    }
+
+
+def result_from_json(raw: dict) -> ApplyResult:
+    s = raw.get("suggestion")
+    return ApplyResult(
+        raw["status"], State(raw["new_state"]) if raw.get("new_state") else None, tuple(raw.get("reasons", ())),
+        tuple(Action(*a) for a in raw.get("actions", ())), tuple(raw.get("missing", ())),
+        (s[0], s[1], tuple(s[2])) if s else None,
+    )
+
+
 def apply_outcome(db: Database, lesson: Lesson | None, env: Envelope, outcome: Outcome) -> ApplyResult:
     """Record the decision. A second call for the same email changes nothing."""
     lesson_id = lesson.id if lesson else None
@@ -36,12 +57,15 @@ def apply_outcome(db: Database, lesson: Lesson | None, env: Envelope, outcome: O
 
     assert lesson is not None  # only an unknown lesson can be ignored
     if outcome.kind == "clarify":
+        asked = ApplyResult("clarify", reasons=outcome.reasons)
         stored = db.record_reply(
             lesson.id, lesson.state, new_state=None, updates={},
             data_updates={"clarify": {"message_id": env.message_id, "reasons": list(outcome.reasons)}},
-            event_kind="reply_needs_clarification", detail={"reasons": list(outcome.reasons)}, **common,
+            event_kind="reply_needs_clarification",
+            detail={"reasons": list(outcome.reasons), "message_id": env.message_id, "result": result_to_json(asked)},
+            **common,
         )
-        return ApplyResult("clarify" if stored else "duplicate", reasons=outcome.reasons)
+        return asked if stored else ApplyResult("duplicate", reasons=outcome.reasons)
 
     updates: dict[str, object] = {}
     approved = dict(lesson.data.get("approved", {}))
@@ -82,16 +106,18 @@ def apply_outcome(db: Database, lesson: Lesson | None, env: Envelope, outcome: O
 
     suggestion = _suggest_playlist(db, lesson, outcome, updates, approved, data_updates)
 
+    done = ApplyResult("applied", new_state, outcome.reasons, outcome.actions, outcome.missing, suggestion)
     stored = db.record_reply(
         lesson.id, lesson.state, new_state=new_state, updates=updates, data_updates=data_updates,
         event_kind="reply_applied",
-        detail={"actions": [a.type for a in outcome.actions], "reasons": list(outcome.reasons)},
+        detail={"actions": [a.type for a in outcome.actions], "reasons": list(outcome.reasons),
+                "message_id": env.message_id, "result": result_to_json(done)},
         **common,
     )
     if not stored:
         return ApplyResult("duplicate")
     _learn(db, lesson, updates, approved)
-    return ApplyResult("applied", new_state, outcome.reasons, outcome.actions, outcome.missing, suggestion)
+    return done
 
 
 def _suggest_playlist(db, lesson, outcome, updates, approved, data_updates):

@@ -136,3 +136,17 @@ def test_the_mail_section_of_the_config_keeps_booleans_and_numbers(tmp_path):
     path.write_text('[mail]\nrequire_dmarc = false\nreply_poll_s = 12\ntrusted_authserv = "mx.google.com"\n', encoding="utf-8")
     mail = load_config(path, data_dir=tmp_path).mail
     assert mail.require_dmarc is False and mail.reply_poll_s == 12.0 and mail.trusted_authserv == "mx.google.com"
+
+
+def test_a_confirmation_lost_to_a_crash_is_sent_on_the_next_round(ctx):
+    from shiur.approval.handler import process_reply
+
+    lesson, _ = ready(ctx)
+    drop(ctx, lesson, "a.txt", "Title 1. Playlist OK. Thumbnail OK. Publish.", mid="<r1@mail>")
+    p, llm = poller(ctx, approve_all())
+    process_reply(ctx, ctx.mailbox.fetch_new()[0], p.interpreter, p.policy)  # recorded; the process "died" here
+    assert not [m for m in ctx.mailbox.attempts() if ".confirm." in m]
+    assert p.poll() == 1
+    mails = [m for m in ctx.mailbox.attempts() if ".confirm." in m]
+    assert len(mails) == 1 and len(llm.prompts) == 1  # the answer exists now, and the AI was asked once
+    assert p.poll() == 0 and len([m for m in ctx.mailbox.attempts() if ".confirm." in m]) == 1

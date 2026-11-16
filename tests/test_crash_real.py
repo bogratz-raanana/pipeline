@@ -43,7 +43,7 @@ def test_the_reference_run_is_what_we_expect(reference):
     assert sorted(row[1] for row in snap["lessons"]) == ["PUBLISHED", "PUBLISHED", "REJECTED"]
     assert all(row[2] == "active" for row in snap["lessons"])  # nothing halted
     # three videos: the second lesson was cut again, so its first video stays behind, private
-    assert len(seen["videos"]) == 3 and len(seen["mails"]) == 4
+    assert len(seen["videos"]) == 3 and len(seen["mails"]) == 8  # 4 approval emails and 4 answers to the owner's replies
     assert sorted(h for _, h in seen["videos"]) == [("private",), ("private", "public"), ("private", "public")]
     assert sum(1 for c, h in seen["videos"] if h == ("private",) and c.endswith("-r2")) == 0  # the OLD one is left
     published = [d for d in seen["details"] if d[1]]  # the old private video never got details
@@ -72,6 +72,19 @@ def test_killing_the_real_pipeline_loses_nothing_and_duplicates_nothing(tmp_path
     assert video_ids_match_lessons(data_dir) == []
     assert not list((data_dir / "work").rglob("*.tmp")), "a half-written file was left behind"
     assert not list((data_dir / "work").rglob("*.part")), "a half-copied video was left behind"
+
+
+@pytest.mark.parametrize("point", ["before_apply", "after_apply", "after_send"])
+def test_killing_the_reply_reader_loses_no_answer_and_applies_nothing_twice(tmp_path, reference, point):
+    """Killed while the owner's reply is being read: after the next start the reply is applied once and
+    answered once (the answer is rebuilt from the stored outcome if the crash came before it was sent)."""
+    data_dir = tmp_path / "data"
+    crashed = run_rig(data_dir, crash=f"REPLY:{point}")
+    assert crashed.returncode == CRASH_EXIT_CODE, f"never reached REPLY:{point}: {crashed.stderr}"
+    assert run_rig(data_dir).returncode == 0
+    ref_snapshot, ref_effects = reference
+    assert snapshot(data_dir) == ref_snapshot and effects(data_dir) == ref_effects
+    assert not list((data_dir / "fake" / "inbox").glob("*.txt")), "a reply was left unread"
 
 
 def test_two_crashes_in_a_row_still_end_correctly(tmp_path, reference):
