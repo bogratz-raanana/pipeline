@@ -9,3 +9,6 @@ config.toml
 data/
 catalog.json
 past_titles.txt
+phone_folder/
+assets/
+STYLE_GUIDE.md

@@ -30,7 +30,7 @@ if (-not (Test-Path $pythonw)) {
 
 $arguments = "-m shiur"
 if ($ConfigPath) { $arguments += " --config `"$ConfigPath`"" }
-$arguments += " service"
+$arguments += " service --production"
 
 $action = New-ScheduledTaskAction -Execute $pythonw -Argument $arguments -WorkingDirectory $ProjectDir
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
