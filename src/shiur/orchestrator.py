@@ -11,12 +11,12 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from typing import Callable, Mapping
+from typing import Callable, Mapping, Protocol, Sequence
 
 from . import faults
 from .config import RetryConfig
 from .context import Context
-from .errors import InvalidTransition, PermanentError, StateConflict
+from .errors import DeviceGone, InvalidTransition, PermanentError, StateConflict
 from .guard import enforce_privacy
 from .models import Lesson, State, StepResult
 
@@ -25,16 +25,39 @@ log = logging.getLogger("shiur")
 Step = Callable[[Context, Lesson], StepResult]
 
 
+class StateGate(Protocol):
+    """Says which steps must not start right now (disk full, Shabbat, ...)."""
+
+    def blocked_states(self) -> frozenset[State]: ...
+
+
 class Orchestrator:
-    def __init__(self, ctx: Context, steps: Mapping[State, Step], retry: RetryConfig) -> None:
+    def __init__(
+        self,
+        ctx: Context,
+        steps: Mapping[State, Step],
+        retry: RetryConfig,
+        gates: Sequence[StateGate] = (),
+        on_wait: Callable[[Lesson, Exception], None] | None = None,
+    ) -> None:
         self.ctx = ctx
+        self.on_wait = on_wait  # told when a lesson waits for the phone (see DeviceGone)
+        self.gates = tuple(gates)
         self.steps = dict(steps)
         self.retry = retry
 
     def run_once(self) -> bool:
         """Process one runnable lesson. Returns False when nothing is runnable right now."""
         db = self.ctx.db
-        runnable = db.runnable(self.ctx.clock(), self.steps.keys())
+        states = self.steps.keys()
+        for gate in self.gates:
+            states = states - gate.blocked_states()
+        # A gate may also hold back one particular lesson (`holds`), for example while the owner
+        # has not yet chosen whether to transcribe it; other lessons carry on meanwhile.
+        runnable = [
+            l for l in db.runnable(self.ctx.clock(), states)
+            if not any(getattr(g, "holds", lambda _l: False)(l) for g in self.gates)
+        ]
         if not runnable:
             return False
         lesson = runnable[0]
@@ -45,6 +68,14 @@ class Orchestrator:
             result = step(self.ctx, lesson)
         except PermanentError as exc:
             self._failed(lesson, str(exc), retryable=False)
+        except DeviceGone as exc:
+            log.info("%s: waiting for the phone: %s", lesson.code, exc)
+            db.record_wait(lesson.id, lesson.state, str(exc), min(30.0, self.retry.max_delay_s))
+            if self.on_wait is not None:
+                try:
+                    self.on_wait(lesson, exc)
+                except Exception:  # noqa: BLE001 - a notice must never break the pipeline
+                    log.exception("on_wait failed")
         except Exception as exc:  # noqa: BLE001 - any unexpected error is treated as retryable
             log.exception("step %s failed for %s", lesson.state.value, lesson.code)
             self._failed(lesson, f"{type(exc).__name__}: {exc}", retryable=True)
@@ -83,7 +114,12 @@ class Orchestrator:
             return []
 
     def run_forever(
-        self, stop: threading.Event, poll_seconds: float = 2.0, guard_every_seconds: float = 60.0
+        self,
+        stop: threading.Event,
+        poll_seconds: float = 2.0,
+        guard_every_seconds: float = 60.0,
+        on_busy: Callable[[bool], None] | None = None,
+        before_cycle: Callable[[], None] | None = None,
     ) -> None:
         next_guard = 0.0
         while not stop.is_set():
@@ -91,7 +127,15 @@ class Orchestrator:
             if now >= next_guard:
                 self.run_guard()
                 next_guard = now + guard_every_seconds
-            if not self.run_once():
+            if before_cycle is not None:
+                try:
+                    before_cycle()  # for example: look at the phone for new videos
+                except Exception:  # noqa: BLE001 - a problem there must never stop the pipeline
+                    log.exception("before_cycle failed")
+            worked = self.run_once()
+            if on_busy is not None:
+                on_busy(worked)
+            if not worked:
                 stop.wait(poll_seconds)
 
     def _failed(self, lesson: Lesson, message: str, *, retryable: bool) -> None:

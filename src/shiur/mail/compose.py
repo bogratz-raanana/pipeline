@@ -198,5 +198,6 @@ def compose_confirmation(
         playlists=dict(playlists or {}),
         waits_for_new_version=result.new_state == State.REVISING,
         published=any(a.type == "publish" for a in result.actions),
+        suggestion=result.suggestion,
     )
     return msg

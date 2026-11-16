@@ -1,0 +1,53 @@
+# STATUS.md — where the work stopped
+
+Last updated: 2026-11-16 (laptop), checked against git (branch `phase1-skeleton`, last commit `4bee1db`) and `uv run pytest` (1254 passed). Software installed on the LAPTOP only, with Shalev's OK: FFmpeg 9.0.2 (winget), faster-whisper + the ivrit.ai turbo model (~1.5 GB in the HuggingFace cache). `yt-dlp` ran via `uvx` only (nothing installed).
+
+Branch: `phase1-skeleton`
+
+## Committed
+- Phase 1 — skeleton, state store, orchestrator
+- Phase 9 — approval email (everything except the real Gmail connection)
+- Phase 10 — reply handling
+
+## Built, not committed (all marked BUILT in `PLAN.md`)
+- Phase 7 — thumbnail: `src/shiur/thumbnail/`, `tests/test_thumbnail.py`
+- Phase 8 — YouTube adapter: `src/shiur/youtube/`, `tests/fake_youtube.py`, `tests/test_youtube.py`
+- Phase 11 — disk guard: `src/shiur/storage/disk_guard.py`, `tests/test_disk_guard.py`, `[disk]` in `config.example.toml`
+- Phase 12 — service: `service.py`, `notify.py`, `quiet.py`, `logging_setup.py`, `power.py`, `mail/templates/digest.txt.j2`, `tools/install_task.ps1`, `tools/remove_task.ps1`, `tests/test_service.py`, `[quiet]` in `config.example.toml`
+- Phase 2 — ingest (partly): `src/shiur/ingest/folder_device.py`, `ingest/ingest.py`, `tests/test_ingest.py`; `context.py` (+`device`, `ffprobe`). Missing: `afc_device.py`, wiring into the service loop and `build_steps`
+- Phase 4 — filter: `src/shiur/filter/`, `llm/prompts/is_lesson.md`, `tests/test_filter.py`, `[filter]` in `config.example.toml`; `config.py`, `context.py`, `cli.py` (requeue restores files). Needs Phase 3 `audio.extract` to run for real
+- Phase 5b — trim planner: `src/shiur/edit/trim_planner.py`, `llm/prompts/trim.md`, `tests/test_trim_planner.py`, `[trim]` in config
+- Phase 6 — metadata: `src/shiur/metadata/` (catalog, chapters, style_guide, generate), `llm/prompts/metadata.md`, `tools/build_style_guide.py`, `tests/test_metadata.py`. No `build_catalog.py` yet
+- Phase 3 — transcription: `src/shiur/transcribe/`, `tests/test_transcribe.py`, `shiur transcribe` in `cli.py`, `[transcribe]` in config. Run for real on the laptop with a synthetic English clip (model `ivrit-ai/whisper-large-v3-turbo-ct2` downloaded, faster-whisper in main deps); tried on one real 25-minute lesson (readable, some errors in names and quotations; 0.76x real time on the laptop); one-hour speed on the office PC NOT measured
+- Phase 5a — renderer (run on real FFmpeg 9.0.2 with synthetic clips: plain, 4K60, HDR, portrait, no audio all OK at -14 LUFS; not tried on real phone footage or VFR): `src/shiur/edit/edl.py`, `audio_chain.py`, `render.py`, `tests/test_render.py`, `[edit]` in config
+- Phase 13 (first run) — `src/shiur/steps/real_steps.py` (`build_real_steps`), `tests/test_real_steps.py`; `[mail]`, intro/outro/logo paths in config; template fix in `mail/templates/approval.txt.j2`. A real FFmpeg + Whisper rehearsal on a synthetic 80 s clip reached AWAITING_REPLY
+- Transcription choice, NO by default, a window the moment the phone connects, one answer for that whole connection (Shalev's request): `src/shiur/popup.py`, `popup_window.py`, `ingest/watcher.py`, `transcribe/choice.py`, `shiur popup-demo`, `shiur choose` (wait mode), `[transcribe] mode/popup_timeout_s/connect_check_s/device_check_s/speed_ratio`, `tests/test_popup.py`, `tests/test_transcribe_choice.py`; Hebrew wording for all new flag codes in `mail/templates/_he.j2`. Not yet tried on the real service/toast. The window is Hebrew, right to left (rendered to an image and checked; Shalev has not seen it on his own screen; `shiur popup-demo` opens it)
+- Playlist from the owner's title, learned over time (Shalev's request): `src/shiur/metadata/playlist_learning.py`, `title_history` table + methods in `db.py`, suggestion/learning in `approval/apply.py`, confirmation + approval email wording, `shiur learn [FILE] [--catalog] [--check]`, `offered.playlist_hints` in `real_steps.py`, `tests/test_playlist_learning.py`, `tests/test_playlist_flow.py`. Only checked on invented titles; run `--check` on the channel's real titles in Phase 14
+- Cut-off transfers: a `.part` file is continued, not restarted (redoing the last 8 MB); `DeviceGone` (cable out, locked phone) never uses up attempts; `DeviceGate` parks DISCOVERED while the phone is away, `CutOffNotice` shows one Hebrew toast per cut with the percent copied (quiet 10 min), then "copying continues" on replug (`ingest/ingest.py`, `ingest/watcher.py`, `errors.py`, `db.record_wait`). Not tested on a real iPhone (Phase 0/2).
+- Kill-and-resume with the REAL steps: `tests/real_rig.py`, `tests/test_crash_real.py` (42 scenarios incl. REVISING, all pass); fixed a real bug in `filter/classify.py` (interrupted rejection halted the lesson); crash points added to the real steps
+- Real REVISING step: `step_revising` in `steps/real_steps.py` redoes only the rejected items (title/description/shorts/playlist through the AI with the owner's words, via `feedback=` in `generate_metadata`; thumbnail through the provider with `revision`/`feedback`), writes `metadata.v{n}.json` first and reuses it after a crash, sends the next email threaded under the first. A rejected TRIM is redone as a NEW video (Shalev chose this 2026-11-16): REVISING -> TRANSCRIBED with `data.retrim`; `plan_trim(feedback=, previous=)`, render, upload under key `upload:CODE:rN` and code `CODE-rN`, old video stays private (`previous_video_ids`, email says to delete it); titles/playlist/thumbnail kept, description+chapters+Shorts made again; other rejected items are applied in the same next email (`_revision_email`). No transcript = AI not asked, the email says so (`revise_needs_transcript`, `retrim_needs_transcript`). `tests/test_revising.py`, in the kill test. Real AI behaviour on feedback untested (needs the Claude adapter)
+- Real PUBLISH_APPROVED step: `step_publish_approved` in `steps/real_steps.py` puts the approved title, description, playlist and thumbnail on the private video (each remembered per exact content, so repeats do nothing), and only then makes it public (public is never remembered: the remote state is read every time). `db.latest_artifact`. `tests/test_publish_real.py`; the kill test now also checks what ended up on each video. `build_real_steps` has no fake steps left
+- `shiur service --real`: `build_real_context` in `context.py` (folder-as-phone, Whisper, catalog, style guide from the new `[source]` config section) + `build_real_steps`. It refuses to start with a plain message until an AI connection is passed in (Phase 14, API key); YouTube and Gmail are still the fakes. `tests/test_real_context.py`
+- Claude adapter for the `LLM` port: `src/shiur/llm/claude.py` (`ClaudeLLM`, default `claude-opus-5-5`, schema shown in the prompt, JSON parsed from the reply, API errors sorted into retryable / auth / permanent, refusal = permanent). `build_real_context` uses it when `ANTHROPIC_API_KEY` is set. Tested only against a stand-in client (`tests/test_claude_llm.py`); the `anthropic` package is NOT installed or in `pyproject.toml` yet (`uv add anthropic` in Phase 14, with the key). Not used: server-side `fallbacks`
+- Replies are now READ by the service (found 2026-11-16: Phase 10 could interpret a reply, but nothing fetched mail): `approval/poller.py` (`ReplyPoller`: every `[mail] reply_poll_s`, `process_reply`, then a confirmation or question in the same thread, then `mark_read`; AI down = left unread, retried; quiet hours = not read; forged/unknown sender = no answer, no AI call), wired in `service.py` (`_reply_poller`, only when there is an AI). `[mail]` gained `trusted_authserv`, `require_dmarc`, `reply_poll_s`. Known gap: a crash between recording a reply and sending its confirmation loses only that confirmation email. `tests/test_reply_poller.py`. Real Gmail adapter still Phase 14
+- `docs/RUNBOOK.md`: what to do when something is wrong (halted lesson, rejected video, interrupted action, quiet hours, disk). Written from the code, not from a real incident
+- The summary email is now sent by the service (it never was): `notify.DigestSchedule`, `[digest]` (daily after `hour`, weekly on `weekly_weekday`, not in quiet hours, once a day even across restarts; remembered in the db meta). Tests in `tests/test_service.py`. Goes to the fake outbox until real addresses (Phase 14)
+- Supporting edits: `orchestrator.py` (new `gates` and `on_busy`), `config.py`, `cli.py` (`shiur service`), `db.py`, `errors.py`, `ports.py`, `fakes/video_host.py`, `pyproject.toml` (+ `hdate`, `winotify`)
+- Not tested for real: Task Scheduler task, visible toast, PC staying awake, disk-guard on the real disk, real YouTube client. Lint: ran `uvx ruff check` (nothing installed); fixed unused imports only. About 190 style notes remain (old-style imports, import order, unused noqa), none are bugs; two unused variables in old tests (`test_disk_guard.py:73`, `test_youtube.py:350`).
+
+## Next, in plan order
+1. Real-Hebrew test done (see PLAN.md Phase 3). Next with real data: try `initial_prompt` glossary and the larger model on the same lesson; run the real steps on it (needs real Claude for filter/trim/metadata). `yt-dlp` is not installed; it ran through `uvx` only
+2. Make `shiur service` build the real context (device, transcriber, LLM, catalog, thumbnails) and use `build_real_steps`; real Claude adapter for the `LLM` port (needs an API key: Phase 14, not before); Phase 2 `afc_device.py` (needs the Phase 0 iPhone spike first, and a cheap `connected()` for the plug-in watcher)
+3. (Rejected-trim redo is DONE.) Real Claude `LLM` adapter is written (see above), first real call in Phase 14; Phase 13 acceptance run with real Claude
+4. Phase 14 (production setup, with Shalev) only at the end. At that point, with Shalev's list of past titles and their playlists: `shiur learn FILE --catalog catalog.json --check` (teach the playlist suggester and measure it; Shalev said "let's do this at the end")
+
+## Decisions from Shalev
+- Commit everything at the end, not after each phase.
+- Work by `CLAUDE.md` and `STATUS.md` (2026-11-14).
+- A rejected cut is redone automatically as a new video; the old thumbnail is kept, not remade (2026-11-16).
+
+## Open questions for Shalev
+- Which rabbis' names and terms go in the `initial_prompt` glossary (`[transcribe]`) to improve names in the transcript?
+- Filter defaults are guesses: minimum length 20 min, AI confidence 0.7 (`[filter]` in config).
+- Digest and approval emails need sender and recipient addresses in config; to be set in Phase 14.
+- Working on the laptop today: `uv` and FFmpeg are installed. On the office PC neither is installed; Phases 3, 5a and 7's hand tests need them (ask before installing).

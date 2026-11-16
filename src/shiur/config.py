@@ -20,9 +20,121 @@ class RetryConfig:
 
 
 @dataclass(frozen=True)
+class DiskConfig:
+    largest_file_gb: float = 3.6  # one hour at 1080p 30 fps
+    pause_factor: float = 2.5  # pause ingest and rendering below this many largest files
+    warn_factor: float = 5.0  # warn below this many (twice the pause level)
+
+
+@dataclass(frozen=True)
+class FilterConfig:
+    min_minutes: float = 20.0  # shorter recordings are rejected without asking the AI
+    sample_start_s: float = 60.0  # the transcript sample the AI sees
+    sample_end_s: float = 180.0
+    min_confidence: float = 0.7  # accept only when the AI is at least this sure
+
+
+@dataclass(frozen=True)
+class TrimConfig:
+    head_minutes: float = 10.0  # how much of the start and of the end the AI reads
+    tail_minutes: float = 10.0
+    min_confidence: float = 0.8  # below this a side is left uncut and flagged
+    min_silence_s: float = 0.6  # a pause this long counts as a place to cut
+    snap_window_s: float = 20.0  # farthest a cut may move to reach a pause
+    pad_s: float = 0.4  # kept before the first and after the last lesson word
+    min_keep_fraction: float = 0.5  # a plan keeping less than this of the video is not trusted
+
+
+@dataclass(frozen=True)
+class TranscribeConfig:
+    model: str = "ivrit-ai/whisper-large-v3-turbo-ct2"  # the slower, more accurate: ivrit-ai/whisper-large-v3-ct2
+    threads: int = 4
+    initial_prompt: str = ""  # a glossary of rabbis' names and common terms helps Aramaic and names
+    # "popup" (default): a window asks the moment the phone connects; the answer covers every video of
+    # that connection; no answer means No.
+    # "wait": lessons wait until you run `shiur choose`. "always" / "never": no question.
+    mode: str = "popup"
+    popup_timeout_s: float = 120.0  # no answer in this time counts as No
+    connect_check_s: float = 3.0  # how often the service checks whether the phone is connected
+    device_check_s: float = 30.0  # how often it looks at a connected phone for new videos
+    speed_ratio: float = 0.76  # seconds of work per second of audio; measured on the laptop, then learned from real runs
+
+
+@dataclass(frozen=True)
+class EditConfig:
+    width: int = 1920
+    height: int = 1080
+    fps: int = 30
+    encoder: str = "h264_qsv"  # Intel Quick Sync; falls back to libx264 if it will not start
+    qsv_quality: int = 23  # lower is better quality, larger file
+    x264_crf: int = 20
+    preset: str = "medium"
+    noise_reduction_db: float = 12.0  # strength of the audio denoiser
+    # Placeholders until the real layout arrives: fractions of the frame (x, y, width).
+    logo_x: float = 0.02
+    logo_y: float = 0.03
+    logo_width: float = 0.12
+    logo_opacity: float = 0.9
+    intro_path: str = ""  # empty means none
+    outro_path: str = ""
+    logo_path: str = ""
+
+
+@dataclass(frozen=True)
+class MailConfig:
+    sender: str = "bot@shiur.invalid"  # real addresses are set in Phase 14
+    to: str = "owner@shiur.invalid"
+    message_id_domain: str = "shiur.invalid"
+    # Replies from the owner (Phase 10): only mail that our own receiving server vouches for is obeyed.
+    trusted_authserv: str = ""  # e.g. "mx.google.com"; empty = any server's Authentication-Results
+    require_dmarc: bool = True
+    reply_poll_s: float = 30.0  # how often the service looks for replies
+
+
+@dataclass(frozen=True)
+class SourceConfig:
+    """Where the real pipeline gets its inputs (empty = not set)."""
+
+    device_folder: str = ""  # a folder that plays the phone, until the iPhone reader (Phase 2) exists
+    catalog_path: str = ""  # catalog.json: rabbis, series, playlists
+    style_guide_path: str = ""  # STYLE_GUIDE.md built by tools/build_style_guide.py
+
+
+@dataclass(frozen=True)
+class QuietConfig:
+    enabled: bool = True
+    latitude: float = 32.184  # Ra'anana
+    longitude: float = 34.871
+    altitude: float = 40.0
+    timezone: str = "Asia/Jerusalem"
+    candle_lighting_minutes: int = 40  # before sunset; cautious
+    havdalah_minutes: int = 42  # after sunset; cautious
+    fixed_hours: str = ""  # e.g. "23:00-06:00"; empty means none
+    pause_processing: bool = False  # True also pauses local work, not only outgoing steps
+
+
+@dataclass(frozen=True)
+class DigestConfig:
+    """The summary email: one a day, and on `weekly_weekday` (Monday=0 ... Sunday=6) the weekly one instead."""
+
+    enabled: bool = True
+    hour: int = 8  # local time (the quiet section's timezone); never sent during quiet hours
+    weekly_weekday: int = 6
+
+
+@dataclass(frozen=True)
 class Config:
     data_dir: Path
     retry: RetryConfig = field(default_factory=RetryConfig)
+    disk: DiskConfig = field(default_factory=DiskConfig)
+    quiet: QuietConfig = field(default_factory=QuietConfig)
+    filter: FilterConfig = field(default_factory=FilterConfig)
+    trim: TrimConfig = field(default_factory=TrimConfig)
+    transcribe: TranscribeConfig = field(default_factory=TranscribeConfig)
+    edit: EditConfig = field(default_factory=EditConfig)
+    mail: MailConfig = field(default_factory=MailConfig)
+    digest: DigestConfig = field(default_factory=DigestConfig)
+    source: SourceConfig = field(default_factory=SourceConfig)
     code_prefix: str = "BM"
 
     @property
@@ -34,13 +146,33 @@ class Config:
         return self.data_dir / "work"
 
     @property
+    def rejected_dir(self) -> Path:
+        return self.data_dir / "rejected"
+
+    @property
     def fake_dir(self) -> Path:
         return self.data_dir / "fake"
+
+
+TRANSCRIBE_MODES = ("popup", "wait", "always", "never")
+
+
+def _transcribe_mode(value: object) -> str:
+    if value not in TRANSCRIBE_MODES:
+        raise ValueError(f"[transcribe] mode must be one of {', '.join(TRANSCRIBE_MODES)}, not {value!r}")
+    return str(value)
 
 
 def default_data_dir() -> Path:
     base = os.environ.get("LOCALAPPDATA")
     return Path(base) / "ShiurPipeline" if base else Path.home() / ".shiur"
+
+
+def _coerce(default, value):
+    """A config value as the type of its default (a TOML bool or number stays one; "false" is False)."""
+    if isinstance(default, bool):
+        return value if isinstance(value, bool) else str(value).strip().lower() in ("1", "true", "yes", "on")
+    return type(default)(value)
 
 
 def load_config(config_path: Path | None = None, data_dir: Path | None = None) -> Config:
@@ -50,6 +182,23 @@ def load_config(config_path: Path | None = None, data_dir: Path | None = None) -
             raw = tomllib.load(f)
     paths = raw.get("paths", {})
     retry = raw.get("retry", {})
+    disk = raw.get("disk", {})
+    quiet = raw.get("quiet", {})
+    qd = QuietConfig()
+    fd = FilterConfig()
+    flt = raw.get("filter", {})
+    td = TrimConfig()
+    trm = raw.get("trim", {})
+    tcd = TranscribeConfig()
+    tsc = raw.get("transcribe", {})
+    ed = EditConfig()
+    edt = raw.get("edit", {})
+    dg = DigestConfig()
+    dgr = raw.get("digest", {})
+    ml = MailConfig()
+    mlr = raw.get("mail", {})
+    sd = SourceConfig()
+    src = raw.get("source", {})
     chosen_dir = data_dir or (Path(paths["data_dir"]) if "data_dir" in paths else default_data_dir())
     return Config(
         data_dir=chosen_dir,
@@ -58,5 +207,44 @@ def load_config(config_path: Path | None = None, data_dir: Path | None = None) -
             base_delay_s=float(retry.get("base_delay_s", 30)),
             max_delay_s=float(retry.get("max_delay_s", 3600)),
         ),
+        disk=DiskConfig(
+            largest_file_gb=float(disk.get("largest_file_gb", 3.6)),
+            pause_factor=float(disk.get("pause_factor", 2.5)),
+            warn_factor=float(disk.get("warn_factor", 5.0)),
+        ),
+        quiet=QuietConfig(
+            enabled=bool(quiet.get("enabled", qd.enabled)),
+            latitude=float(quiet.get("latitude", qd.latitude)),
+            longitude=float(quiet.get("longitude", qd.longitude)),
+            altitude=float(quiet.get("altitude", qd.altitude)),
+            timezone=str(quiet.get("timezone", qd.timezone)),
+            candle_lighting_minutes=int(quiet.get("candle_lighting_minutes", qd.candle_lighting_minutes)),
+            havdalah_minutes=int(quiet.get("havdalah_minutes", qd.havdalah_minutes)),
+            fixed_hours=str(quiet.get("fixed_hours", qd.fixed_hours)),
+            pause_processing=bool(quiet.get("pause_processing", qd.pause_processing)),
+        ),
+        filter=FilterConfig(
+            min_minutes=float(flt.get("min_minutes", fd.min_minutes)),
+            sample_start_s=float(flt.get("sample_start_s", fd.sample_start_s)),
+            sample_end_s=float(flt.get("sample_end_s", fd.sample_end_s)),
+            min_confidence=float(flt.get("min_confidence", fd.min_confidence)),
+        ),
+        trim=TrimConfig(**{k: float(trm.get(k, getattr(td, k))) for k in td.__dataclass_fields__}),
+        transcribe=TranscribeConfig(
+            model=str(tsc.get("model", tcd.model)),
+            threads=int(tsc.get("threads", tcd.threads)),
+            initial_prompt=str(tsc.get("initial_prompt", tcd.initial_prompt)),
+            mode=_transcribe_mode(tsc.get("mode", tcd.mode)),
+            popup_timeout_s=float(tsc.get("popup_timeout_s", tcd.popup_timeout_s)),
+            connect_check_s=float(tsc.get("connect_check_s", tcd.connect_check_s)),
+            device_check_s=float(tsc.get("device_check_s", tcd.device_check_s)),
+            speed_ratio=float(tsc.get("speed_ratio", tcd.speed_ratio)),
+        ),
+        edit=EditConfig(
+            **{k: type(getattr(ed, k))(edt.get(k, getattr(ed, k))) for k in ed.__dataclass_fields__}
+        ),
+        digest=DigestConfig(**{k: _coerce(getattr(dg, k), dgr.get(k, getattr(dg, k))) for k in dg.__dataclass_fields__}),
+        mail=MailConfig(**{k: _coerce(getattr(ml, k), mlr.get(k, getattr(ml, k))) for k in ml.__dataclass_fields__}),
+        source=SourceConfig(**{k: str(src.get(k, getattr(sd, k))) for k in sd.__dataclass_fields__}),
         code_prefix=str(raw.get("lessons", {}).get("code_prefix", "BM")),
     )

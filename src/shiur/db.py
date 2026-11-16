@@ -113,6 +113,13 @@ CREATE TABLE IF NOT EXISTS events (
     kind      TEXT NOT NULL,
     detail    TEXT NOT NULL DEFAULT '{}'
 );
+CREATE TABLE IF NOT EXISTS title_history (                -- what the owner chose: the system learns from it
+    key         TEXT PRIMARY KEY,                          -- the lesson code, or "import:..." for a past video
+    title       TEXT NOT NULL,
+    playlist_id TEXT NOT NULL,
+    source      TEXT NOT NULL,                             -- approved | imported
+    created_at  REAL NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_lessons_state ON lessons(state, status);
 CREATE INDEX IF NOT EXISTS idx_events_lesson ON events(lesson_id);
 """
@@ -246,6 +253,13 @@ class Database:
             self.conn.execute("SELECT * FROM recordings WHERE lesson_id=? ORDER BY id", (lesson_id,))
         )
 
+    def latest_artifact(self, lesson_id: int, kind: str) -> sqlite3.Row | None:
+        """The artifact of this kind with the highest revision (the newest version), or None."""
+        return self.conn.execute(
+            "SELECT * FROM artifacts WHERE lesson_id=? AND kind=? ORDER BY revision DESC LIMIT 1",
+            (lesson_id, kind),
+        ).fetchone()
+
     def set_recording_profile(self, recording_id: int, profile: CaptureProfile) -> None:
         self.conn.execute(
             "UPDATE recordings SET profile=? WHERE id=?", (profile.to_json(), recording_id)
@@ -361,6 +375,21 @@ class Database:
                 },
             )
 
+    def record_wait(self, lesson_id: int, expected: State, message: str, delay_s: float) -> str:
+        """Note that the lesson is waiting for something (an unplugged phone) and look again after
+        `delay_s`. Unlike a failure this does not count as an attempt."""
+        with self.tx():
+            row = self.conn.execute("SELECT * FROM lessons WHERE id=?", (lesson_id,)).fetchone()
+            if row["state"] != expected.value or row["status"] != "active":
+                return "conflict"
+            now = self.clock()
+            self.conn.execute(
+                "UPDATE lessons SET next_retry_at=?, last_error=?, updated_at=? WHERE id=?",
+                (now + delay_s, message, now, lesson_id),
+            )
+            self._event(lesson_id, "waiting", {"state": expected.value, "reason": message})
+            return "waiting"
+
     def record_failure(
         self,
         lesson_id: int,
@@ -447,6 +476,35 @@ class Database:
             self._event(row["id"], "retry", {"state": row["state"]})
             return self.get_lesson(row["id"])
 
+    # ------------------------------------------------------------------ small counters and values
+
+    def quota_reserve(self, key: str, units: int, limit: int) -> bool:
+        """Count `units` against `key` unless that would pass `limit`. False means refused."""
+        with self.tx():
+            row = self.conn.execute("SELECT units FROM quota WHERE day=?", (key,)).fetchone()
+            if (row["units"] if row else 0) + units > limit:
+                return False
+            self.conn.execute(
+                "INSERT INTO quota(day, units) VALUES(?, ?) "
+                "ON CONFLICT(day) DO UPDATE SET units = units + excluded.units",
+                (key, units),
+            )
+            return True
+
+    def quota_used(self, key: str) -> int:
+        row = self.conn.execute("SELECT units FROM quota WHERE day=?", (key,)).fetchone()
+        return row["units"] if row else 0
+
+    def meta_get(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def meta_set(self, key: str, value: str) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, value))
+
+    def meta_delete(self, key: str) -> None:
+        self.conn.execute("DELETE FROM meta WHERE key=?", (key,))
+
     # ------------------------------------------------------------------ replies
 
     def message_seen(self, message_id: str) -> bool:
@@ -510,6 +568,43 @@ class Database:
                 self.conn.execute(f"UPDATE lessons SET {', '.join(sets)} WHERE id=?", params)
             self._event(lesson_id, event_kind, detail)
             return True
+
+    # ------------------------------------------------------------------ what the owner chose (learning)
+
+    def record_title_choice(self, key: str, title: str, playlist_id: str, source: str = "approved") -> None:
+        """Remember that this title went with this playlist. One row per key: a later choice for the
+        same lesson replaces the earlier one."""
+        self.conn.execute(
+            "INSERT INTO title_history(key, title, playlist_id, source, created_at) VALUES(?, ?, ?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET title=excluded.title, playlist_id=excluded.playlist_id, "
+            "source=excluded.source, created_at=excluded.created_at",
+            (key, title, playlist_id, source, self.clock()),
+        )
+
+    def title_history(self) -> list[tuple[str, str]]:
+        """(title, playlist id) of everything learned so far."""
+        return [(r["title"], r["playlist_id"]) for r in self.conn.execute(
+            "SELECT title, playlist_id FROM title_history ORDER BY created_at")]
+
+    def title_history_counts(self) -> dict[str, int]:
+        return {r["playlist_id"]: r["n"] for r in self.conn.execute(
+            "SELECT playlist_id, COUNT(*) AS n FROM title_history GROUP BY playlist_id")}
+
+    def set_lesson_data(self, ref: str | int, data_updates: dict[str, Any], expected: State | None = None) -> None:
+        """Merge values into a lesson's data, without changing its state. Raises StateConflict if
+        `expected` is given and the lesson is not in that state (and active)."""
+        with self.tx():
+            lesson = self.get_lesson(ref)
+            row = self.conn.execute("SELECT data, state, status FROM lessons WHERE id=?", (lesson.id,)).fetchone()
+            if expected is not None and (row["state"] != expected.value or row["status"] != "active"):
+                raise StateConflict(f"{lesson.code}: expected {expected.value}, found {row['state']}/{row['status']}")
+            data = json.loads(row["data"])
+            data.update(data_updates)
+            self.conn.execute(
+                "UPDATE lessons SET data=?, updated_at=? WHERE id=?",
+                (json.dumps(data, sort_keys=True), self.clock(), lesson.id),
+            )
+            self._event(lesson.id, "data_set", {k: data_updates[k] for k in data_updates})
 
     # ------------------------------------------------------------------ action log
 

@@ -13,10 +13,15 @@ from typing import Any, Protocol
 
 from .approval.policy import Envelope
 from .models import RemoteVideo, Transcript
+from .thumbnail.contract import ThumbnailError, ThumbnailRequest, ThumbnailResult
 
 
 class DeviceSource(Protocol):
-    """The iPhone (Phase 2)."""
+    """The iPhone (Phase 2).
+
+    A device may also offer `connected() -> bool`, a cheap "is it plugged in" check (a locked phone
+    counts as connected). The plug-in watcher uses it every few seconds; without it the watcher
+    falls back to listing the videos."""
 
     def list_videos(self) -> list[RemoteVideo]: ...
 
@@ -36,9 +41,10 @@ class LLM(Protocol):
 
 
 class ThumbnailProvider(Protocol):
-    """Request and response are the JSON contract v1 from PLAN.md, section 2 (Phase 7)."""
+    """The thumbnail system, through contract v1 (PLAN.md, section 2). Never raises: a problem comes
+    back as a ThumbnailError value and the lesson carries on with the placeholder."""
 
-    def generate(self, request: dict[str, Any]) -> dict[str, Any]: ...
+    def generate(self, request: "ThumbnailRequest") -> "ThumbnailResult | ThumbnailError": ...
 
 
 class VideoHost(Protocol):
@@ -57,6 +63,16 @@ class VideoHost(Protocol):
     def privacy(self, video_id: str) -> str: ...
 
     def set_privacy(self, video_id: str, privacy: str) -> None: ...
+
+    def update_metadata(self, video_id: str, title: str, description: str) -> None:
+        """Set the title and description, keeping every other field as it was."""
+        ...
+
+    def add_to_playlist(self, video_id: str, playlist_id: str) -> bool:
+        """True if added, False if it was already in the playlist."""
+        ...
+
+    def set_thumbnail(self, video_id: str, image: Path) -> None: ...
 
 
 class Mailbox(Protocol):

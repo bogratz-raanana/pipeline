@@ -16,20 +16,19 @@
 {% for code_ in warnings %}- {{ he.warning_texts.get(code_, code_) }}
 {% endfor %}{% endif %}
 2. פלייליסט
-מוצע: {{ playlist_name }}{% if other_playlists %}
-קיימים גם: {{ other_playlists | join(", ") }}{% endif %}
+{% if playlist_name %}מוצע: {{ playlist_name }}{% else %}עדיין לא הוצע פלייליסט. אחרי שתבחרו כותרת אציע פלייליסט לפי הכותרת ולפי מה שבחרתם בעבר.{% endif %}{% if other_playlists %}{{ "\n" }}קיימים גם: {{ other_playlists | join(", ") }}{% endif %}
 
 3. כותרות
 {% for title in titles %}{{ loop.index }}. {{ title }}
 {% endfor %}
 4. תמונה ממוזערת
-{% if has_thumbnail %}(מצורפת למכתב){% else %}עדיין אין תמונה ממוזערת.{% endif %}{% if thumbnail_is_placeholder %} זו תמונה זמנית, עד שמערכת התמונות תהיה מוכנה.{% endif %}
+{% if has_thumbnail %}(מצורפת למכתב){% else %}עדיין אין תמונה ממוזערת.{% endif %}{% if thumbnail_is_placeholder %} זו תמונה זמנית, עד שמערכת התמונות תהיה מוכנה.{% endif %}{{ "" }}
 
 5. תיאור
 {{ description }}
 
 6. קטעים ל-Shorts
-{% if shorts %}{% for s in shorts %}- {{ s.start | timestamp }}–{{ s.end | timestamp }}{% if s.why %}: {{ s.why }}{% endif %}
+{% if shorts %}{% for s in shorts %}- {{ s.start | timestamp }}–{{ s.end | timestamp }}{% if s.why %}: {{ s.why }}{% endif %}{{ "" }}
 {% endfor %}{% else %}לא הוצעו קטעים.
 {% endif %}
 7. פרסום

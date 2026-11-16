@@ -49,3 +49,26 @@ class FakeVideoHost:
         if record["history"][-1] != privacy:
             record["history"].append(privacy)
             self._save(video_id, record)
+
+    def update_metadata(self, video_id: str, title: str, description: str) -> None:
+        record = self._load(video_id)
+        record.update(title=title, description=description)
+        self._save(video_id, record)
+
+    def add_to_playlist(self, video_id: str, playlist_id: str) -> bool:
+        record = self._load(video_id)
+        playlists = record.setdefault("playlists", [])
+        if playlist_id in playlists:
+            return False
+        playlists.append(playlist_id)
+        self._save(video_id, record)
+        return True
+
+    def set_thumbnail(self, video_id: str, image: Path) -> None:
+        record = self._load(video_id)
+        record["thumbnail"] = str(image)
+        self._save(video_id, record)
+
+    def details(self, video_id: str) -> dict:
+        """Everything the fake knows about a video (for tests)."""
+        return self._load(video_id)

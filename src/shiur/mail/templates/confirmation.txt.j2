@@ -9,7 +9,8 @@
 {% elif a.type == "publish" %}- הסרטון מפורסם עכשיו.
 {% elif a.type == "hold_publish" %}- הפרסום בהמתנה{% if hold_reasons %}: {% for r in hold_reasons %}{{ he.hold_texts.get(r, r) }}{% if not loop.last %}; {% endif %}{% endfor %}{% endif %}{% if missing %}. עדיין חסר אישור ל: {% for m in missing %}{{ he.item_names[m] }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}.
 {% elif a.type == "not_a_lesson" %}- סומן כ’לא שיעור’ והוצא מהתור. הקבצים לא נמחקו.
-{% endif %}{% endfor %}
+{% endif %}{% endfor %}{% if suggestion %}- לפי הכותרת שבחרתם הצעתי את הפלייליסט: {{ playlists.get(suggestion[0], suggestion[0]) }}{% if suggestion[2] %} (דומה ל: {{ suggestion[2] | join("; ") }}){% endif %}. כדי לאשר כתבו ‘פלייליסט בסדר’, או כתבו שם של פלייליסט אחר.
+{% endif %}
 {% if waits_for_new_version %}כשהגרסה החדשה תהיה מוכנה אשלח מכתב אישור נוסף. הסרטון נשאר פרטי עד שתכתבו שוב ‘פרסם’.
 {% elif published %}הסרטון ציבורי.
 {% else %}הסרטון נשאר פרטי.

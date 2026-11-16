@@ -274,3 +274,17 @@ def test_a_reply_file_flows_through_the_whole_reply_handler(ctx):
         ctx.mailbox.mark_read(envelope.message_id)
     assert ctx.db.get_lesson(lesson.id).playlist_id == "PL-GEMARA"
     assert ctx.mailbox.fetch_new() == []
+
+
+def test_plain_text_keeps_each_playlist_and_short_on_its_own_line():
+    # found in the first full run: trim_blocks swallowed the line break after an {% endif %}
+    from shiur.mail.compose import Addresses, ApprovalContent, Short, compose_approval
+
+    c = ApprovalContent(code="BM-1", version=1, subject_title="כותרת", video_name="v", preview_url="u",
+                        playlist_name="גמרא", titles=["א", "ב", "ג"], description="תיאור",
+                        other_playlists=["הלכה"], shorts=[Short(10, 35, "סיבה"), Short(50, 80)])
+    lines = compose_approval(c, Addresses("a@x.invalid", "b@x.invalid")).get_body(
+        preferencelist=("plain",)).get_content().splitlines()
+    assert "מוצע: גמרא" in lines and "קיימים גם: הלכה" in lines
+    assert "- 00:10–00:35: סיבה" in lines and "- 00:50–01:20" in lines
+    assert [l[:2] for l in lines if l[:2] in ("5.", "6.", "7.")] == ["5.", "6.", "7."]

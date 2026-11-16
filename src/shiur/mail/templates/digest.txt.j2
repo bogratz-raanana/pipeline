@@ -1,0 +1,16 @@
+שלום,
+סיכום {{ "שבועי" if kind == "weekly" else "יומי" }} של מערכת השיעורים:
+
+{% if awaiting %}ממתינים לאישור שלכם ({{ awaiting|length }}): {{ awaiting|join(", ") }}
+{% else %}אין שיעורים שממתינים לאישור.
+{% endif %}
+{% if failed %}דורשים טיפול ({{ failed|length }}): {{ failed|join(", ") }}
+{% else %}אין שיעורים תקועים.
+{% endif %}
+{% if rejected %}נדחו כ’לא שיעור’ ({{ rejected|length }}): {{ rejected|join(", ") }}. הקבצים נשמרו ולא נמחקו.
+{% else %}לא נדחו קבצים.
+{% endif %}
+{% if safe_to_clear %}הועתקו למחשב ואומתו, אפשר לפנות מהטלפון ({{ safe_to_clear|length }}): {{ safe_to_clear|join(", ") }}
+{% else %}אין כרגע קבצים שמאושר לפנות מהטלפון.
+{% endif %}
+{{ disk_line }}

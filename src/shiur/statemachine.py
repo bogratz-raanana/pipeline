@@ -5,7 +5,8 @@ Happy path:
     -> UPLOADED_PRIVATE -> READY_FOR_REVIEW -> AWAITING_REPLY -> PUBLISH_APPROVED -> PUBLISHED
 
 Side paths: COPIED -> REJECTED (kept and listed, never deleted; REJECTED -> ACCEPTED overrides),
-AWAITING_REPLY <-> REVISING (a rejected item is regenerated), AWAITING_REPLY -> TRIM_PLANNED
+AWAITING_REPLY <-> REVISING (a rejected item is regenerated), REVISING -> TRANSCRIBED (a rejected
+cut is planned, rendered and uploaded again as a new video), AWAITING_REPLY -> TRIM_PLANNED
 (re-edit after "start at 2:50"), AWAITING_REPLY -> REJECTED ("not a lesson"), and the
 cancel paths PUBLISH_APPROVED / PUBLISHED -> AWAITING_REPLY.
 """
@@ -30,7 +31,7 @@ TRANSITIONS: dict[State, frozenset[State]] = {
     _S.AWAITING_REPLY: frozenset(
         {_S.REVISING, _S.PUBLISH_APPROVED, _S.TRIM_PLANNED, _S.REJECTED}
     ),
-    _S.REVISING: frozenset({_S.AWAITING_REPLY}),
+    _S.REVISING: frozenset({_S.AWAITING_REPLY, _S.TRANSCRIBED}),  # TRANSCRIBED: the cut is redone
     _S.PUBLISH_APPROVED: frozenset({_S.PUBLISHED, _S.AWAITING_REPLY}),
     _S.PUBLISHED: frozenset({_S.AWAITING_REPLY}),
 }

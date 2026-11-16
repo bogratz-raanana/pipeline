@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..db import Database
+from ..metadata.playlist_learning import predict_playlist
 from ..models import Lesson, State
 from .policy import Action, Envelope, Outcome
 
@@ -16,6 +17,9 @@ class ApplyResult:
     reasons: tuple[str, ...] = ()
     actions: tuple[Action, ...] = ()
     missing: tuple[str, ...] = ()
+    # A playlist worked out from the title the owner chose: (playlist id, confidence, similar earlier titles).
+    # It is only a suggestion: it becomes the playlist when the owner confirms it.
+    suggestion: tuple[str, float, tuple[str, ...]] | None = None
 
 
 def apply_outcome(db: Database, lesson: Lesson | None, env: Envelope, outcome: Outcome) -> ApplyResult:
@@ -76,6 +80,8 @@ def apply_outcome(db: Database, lesson: Lesson | None, env: Envelope, outcome: O
             data_updates["publish_held"] = None
     data_updates["approved"] = approved
 
+    suggestion = _suggest_playlist(db, lesson, outcome, updates, approved, data_updates)
+
     stored = db.record_reply(
         lesson.id, lesson.state, new_state=new_state, updates=updates, data_updates=data_updates,
         event_kind="reply_applied",
@@ -84,4 +90,41 @@ def apply_outcome(db: Database, lesson: Lesson | None, env: Envelope, outcome: O
     )
     if not stored:
         return ApplyResult("duplicate")
-    return ApplyResult("applied", new_state, outcome.reasons, outcome.actions, outcome.missing)
+    _learn(db, lesson, updates, approved)
+    return ApplyResult("applied", new_state, outcome.reasons, outcome.actions, outcome.missing, suggestion)
+
+
+def _suggest_playlist(db, lesson, outcome, updates, approved, data_updates):
+    """The owner wrote a title of their own and no playlist is chosen or offered: work the playlist
+    out from the title and what was chosen before. Never overrides a playlist that was offered
+    (for example by the AI from the transcript) or one the owner named."""
+    title = updates.get("chosen_title")
+    offered = dict(lesson.data.get("offered", {}))
+    if (
+        not title
+        or title in offered.get("titles", ())  # one of the offered titles: not the owner's own words
+        or any(a.type == "set_playlist" for a in outcome.actions)
+        or approved.get("playlist")
+        or lesson.playlist_id is not None
+        or offered.get("playlist_id") is not None
+    ):
+        return None
+    prediction = predict_playlist(
+        title, db.title_history(), offered.get("playlists", {}), offered.get("playlist_hints", {})
+    )
+    if prediction.playlist_id is None:
+        return None
+    similar = tuple(t for t, _pid, _s in prediction.similar[:2])
+    data_updates["offered"] = {**offered, "playlist_id": prediction.playlist_id}
+    data_updates["playlist_suggestion"] = {
+        "playlist_id": prediction.playlist_id, "confidence": prediction.confidence, "similar": list(similar),
+    }
+    return prediction.playlist_id, prediction.confidence, similar
+
+
+def _learn(db, lesson, updates, approved) -> None:
+    """A title and a playlist that the owner has both confirmed are a lesson learned."""
+    title = updates.get("chosen_title") or lesson.chosen_title
+    playlist = updates.get("playlist_id") or lesson.playlist_id
+    if title and playlist and approved.get("title") and approved.get("playlist"):
+        db.record_title_choice(lesson.code, title, playlist)

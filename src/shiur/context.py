@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 from .actions import ActionLog
 from .config import Config
 from .db import Database
-from .ports import Mailbox, VideoHost
+from .metadata.catalog import Catalog
+from .ports import LLM, DeviceSource, Mailbox, ThumbnailProvider, Transcriber, VideoHost
 
 
 @dataclass
@@ -20,6 +23,13 @@ class Context:
     video_host: VideoHost
     mailbox: Mailbox
     actions: ActionLog
+    device: DeviceSource | None = None
+    ffprobe: Callable[[Path], dict] | None = None
+    transcriber: Transcriber | None = None
+    llm: LLM | None = None
+    catalog: "Catalog | None" = None
+    style_guide: str = ""
+    thumbnails: ThumbnailProvider | None = None
 
 
 def build_fake_context(cfg: Config, clock: Callable[[], float] = time.time) -> Context:
@@ -35,3 +45,37 @@ def build_fake_context(cfg: Config, clock: Callable[[], float] = time.time) -> C
         mailbox=FakeMailbox(cfg.fake_dir / "outbox"),
         actions=ActionLog(db),
     )
+
+
+def build_real_context(cfg: Config, clock: Callable[[], float] = time.time, llm: LLM | None = None) -> Context:
+    """The context for the real steps: a folder playing the phone, the Whisper transcriber, the
+    catalog and style guide from `[source]`. YouTube and Gmail are still the fakes (Phase 14), and
+    so is the AI unless one is passed in: with none, this refuses to start rather than let lessons
+    halt one by one."""
+    from .errors import PermanentError
+    from .ingest.folder_device import FolderDevice
+    from .metadata.catalog import load_catalog
+    from .metadata.style_guide import load_style_guide
+    from .transcribe.faster_whisper_local import FasterWhisperTranscriber
+
+    if llm is None and os.environ.get("ANTHROPIC_API_KEY"):
+        from .llm.claude import ClaudeLLM
+
+        llm = ClaudeLLM()
+    if llm is None:
+        raise PermanentError(
+            "no AI connection yet: filtering, trimming and the titles need Claude "
+            "(set ANTHROPIC_API_KEY; production setup is Phase 14)"
+        )
+    src = cfg.source
+    if not src.device_folder or not Path(src.device_folder).is_dir():
+        raise PermanentError("[source] device_folder must be an existing folder (it plays the phone for now)")
+    if not src.catalog_path or not Path(src.catalog_path).is_file():
+        raise PermanentError("[source] catalog_path must be an existing catalog.json")
+    ctx = build_fake_context(cfg, clock)
+    ctx.device = FolderDevice(Path(src.device_folder), "FOLDER-DEVICE")
+    ctx.transcriber = FasterWhisperTranscriber(cfg.transcribe)
+    ctx.llm = llm
+    ctx.catalog = load_catalog(Path(src.catalog_path))
+    ctx.style_guide = load_style_guide(Path(src.style_guide_path) if src.style_guide_path else None)
+    return ctx

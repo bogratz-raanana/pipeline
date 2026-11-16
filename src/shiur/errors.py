@@ -9,6 +9,24 @@ class RetryableError(ShiurError):
     """A temporary problem (network, locked phone, API hiccup). The step is retried with backoff."""
 
 
+class DeviceGone(RetryableError):
+    """The phone was unplugged (or is locked) so the step cannot go on. Waiting for the owner is not
+    a failure: it is retried without using up the lesson's attempts, so a phone left at home
+    overnight never halts anything.
+
+    `done` and `total` (bytes) say how far a cut-off copy got, when known."""
+
+    def __init__(self, message: str, done: int | None = None, total: int | None = None) -> None:
+        super().__init__(message)
+        self.done, self.total = done, total
+
+    @property
+    def percent(self) -> int | None:
+        if self.done is None or not self.total:
+            return None
+        return max(0, min(99, int(100 * self.done / self.total)))  # never "100%" for an unfinished copy
+
+
 class PermanentError(ShiurError):
     """Retrying cannot help. The lesson is halted and shown as needing attention."""
 
@@ -23,6 +41,19 @@ class UnresolvedAction(PermanentError):
 
 class InstanceLocked(ShiurError):
     """Another shiur process is already working on this data folder."""
+
+
+class QuotaExceeded(RetryableError):
+    """A daily YouTube limit was reached (or would be). Retry after `retry_after` (epoch seconds,
+    the next midnight Pacific time) when the limit resets."""
+
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class AuthError(RetryableError):
+    """The access token was refused. Get a fresh one and try again."""
 
 
 class StateConflict(ShiurError):

@@ -3,8 +3,17 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from pathlib import Path
+
+
+def _without_random_ids(data: str) -> str:
+    """Video ids are random per run, so lists of them are compared by length only."""
+    d = json.loads(data)
+    if "previous_video_ids" in d:
+        d["previous_video_ids"] = len(d["previous_video_ids"])
+    return json.dumps(d, sort_keys=True)
 
 
 def snapshot(data_dir: Path) -> dict:
@@ -21,7 +30,7 @@ def snapshot(data_dir: Path) -> dict:
                 r["chosen_title"],
                 r["playlist_id"],
                 r["archive_state"],
-                r["data"],
+                _without_random_ids(r["data"]),
             )
             for r in con.execute("SELECT * FROM lessons ORDER BY code")
         ]
@@ -50,11 +59,18 @@ def effects(data_dir: Path) -> dict:
             for p in (data_dir / "fake" / "videos").glob("*.json")
         )
     )
+    details = sorted(
+        (rec["code"], rec.get("title"), tuple(rec.get("playlists", ())), Path(rec["thumbnail"]).name if rec.get("thumbnail") else None, rec.get("description"))
+        for rec in (
+            json.loads(p.read_text(encoding="utf-8"))
+            for p in (data_dir / "fake" / "videos").glob("*.json")
+        )
+    )
     outbox = data_dir / "fake" / "outbox"
     mails = sorted(p.name for p in outbox.glob("*.eml"))
     attempts_file = outbox / "attempts.log"
     attempts = sorted(attempts_file.read_text(encoding="utf-8").split()) if attempts_file.exists() else []
-    return {"videos": videos, "mails": mails, "mail_attempts": attempts}
+    return {"videos": videos, "mails": mails, "mail_attempts": attempts, "details": details}
 
 
 def video_ids_match_lessons(data_dir: Path) -> list[str]:
@@ -68,7 +84,7 @@ def video_ids_match_lessons(data_dir: Path) -> list[str]:
             remote = data_dir / "fake" / "videos" / f"{r['youtube_video_id']}.json"
             if not remote.exists():
                 problems.append(f"{r['code']}: video {r['youtube_video_id']} does not exist")
-            elif json.loads(remote.read_text(encoding="utf-8"))["code"] != r["code"]:
+            elif re.sub(r"-r\d+$", "", json.loads(remote.read_text(encoding="utf-8"))["code"]) != r["code"]:  # "-rN": a re-cut
                 problems.append(f"{r['code']}: video id points at another lesson's video")
     finally:
         con.close()

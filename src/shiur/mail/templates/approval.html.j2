@@ -29,7 +29,7 @@
 {% endif %}
 
 <h3>2. פלייליסט</h3>
-<p>מוצע: <strong>{{ playlist_name }}</strong>{% if other_playlists %}<br>קיימים גם: {{ other_playlists | join(", ") }}{% endif %}</p>
+<p>{% if playlist_name %}מוצע: <strong>{{ playlist_name }}</strong>{% else %}עדיין לא הוצע פלייליסט. אחרי שתבחרו כותרת אציע פלייליסט לפי הכותרת ולפי מה שבחרתם בעבר.{% endif %}{% if other_playlists %}<br>קיימים גם: {{ other_playlists | join(", ") }}{% endif %}</p>
 
 <h3>3. כותרות</h3>
 <ol style="padding-right:24px;">{% for title in titles %}<li>{{ title }}</li>{% endfor %}</ol>

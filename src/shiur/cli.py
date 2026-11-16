@@ -63,8 +63,113 @@ def cmd_list(cfg: Config, args: argparse.Namespace) -> int:
 
 
 def cmd_requeue(cfg: Config, args: argparse.Namespace) -> int:
+    from .filter.classify import restore_rejected
+
+    restore_rejected(cfg, args.code)  # files first; repeating this is harmless
     lesson = _open_db(cfg).requeue(args.code)
     print(f"{lesson.code}: back in the queue ({lesson.state.value})")
+    return 0
+
+
+def cmd_transcribe(cfg: Config, args: argparse.Namespace) -> int:
+    from .transcribe.audio import extract
+    from .transcribe.faster_whisper_local import FasterWhisperTranscriber
+
+    part = "" if args.start is None and args.end is None else f".{args.start or 0:g}-{'end' if args.end is None else format(args.end, 'g')}"
+    folder = cfg.work_dir / "transcribe"
+    wav = extract(args.file, folder / f"{args.file.stem}{part}.wav", args.start, args.end)
+    out = folder / f"{args.file.stem}{part}.json"
+    FasterWhisperTranscriber(cfg.transcribe).transcribe(wav, out)
+    print(out)
+    return 0
+
+
+def cmd_choose(cfg: Config, args: argparse.Namespace) -> int:
+    """Answer, for each waiting video, whether to transcribe it (and see how long that takes)."""
+    from .transcribe.choice import FULL, SKIP, describe, pending, ratio, set_choice
+
+    db = _open_db(cfg)
+    waiting = pending(db, cfg)
+    if not waiting:
+        print("Nothing is waiting for a choice.")
+        return 0
+    r = ratio(db, cfg.transcribe)
+    print(f"Transcribing takes about {r:.2f} x the video's length on this PC "
+          f"(a 30-minute video: {describe(30 * 60 * r)}).")
+    print("Skipping it: no automatic trim, titles, chapters or Shorts; you write the title in your reply.\n")
+    forced = FULL if args.all_yes else SKIP if args.all_no else None
+    for item in waiting:
+        line = f"{item.code}: {item.duration_s / 60:.0f} min video, transcribing takes {describe(item.estimate_s)}"
+        choice = forced
+        if choice is None and not args.list:
+            answer = input(f"{line}. Transcribe? [y/n] ").strip().lower()
+            choice = FULL if answer in ("y", "yes") else SKIP if answer in ("n", "no") else None
+        else:
+            print(line)
+        if choice is not None:
+            set_choice(db, item.code, choice)
+            print(f"  -> {item.code}: {'will be transcribed' if choice == FULL else 'will NOT be transcribed'}")
+        elif not args.list:
+            print("  -> left waiting (answer y or n)")
+    return 0
+
+
+def cmd_popup_demo(cfg: Config, args: argparse.Namespace) -> int:
+    """Open the "iPhone connected" question window, to see it and try the buttons."""
+    from .popup import ask_connection
+
+    yes = ask_connection(cfg.transcribe.speed_ratio, args.seconds)
+    print("Answer: transcribe the videos of this connection" if yes else "Answer: No (do not transcribe)")
+    return 0
+
+
+def cmd_learn(cfg: Config, args: argparse.Namespace) -> int:
+    """Teach the system which playlist your past titles went to, or show what it has learned."""
+    import hashlib
+
+    from .metadata.catalog import load_catalog
+
+    db = _open_db(cfg)
+    names: dict[str, str] = {}
+    if args.catalog:
+        names = load_catalog(args.catalog).playlists
+    if args.file:
+        by_label = {**{n.strip(): i for i, n in names.items()}, **{i: i for i in names}}
+        learned, unknown = 0, []
+        for number, line in enumerate(args.file.read_text(encoding="utf-8-sig").splitlines(), 1):
+            if not line.strip():
+                continue
+            title, _, playlist = line.partition("\t")
+            playlist_id = by_label.get(playlist.strip()) if names else playlist.strip() or None
+            if not title.strip() or playlist_id is None:
+                unknown.append(f"line {number}: {line.strip()[:60]}")
+                continue
+            key = "import:" + hashlib.sha1(f"{title.strip()}\t{playlist_id}".encode("utf-8")).hexdigest()[:12]
+            db.record_title_choice(key, " ".join(title.split()), playlist_id, "imported")
+            learned += 1
+        print(f"Learned from {learned} title(s).")
+        if unknown:
+            print(f"Skipped {len(unknown)} line(s) (a title, a TAB, then a playlist from the catalog):")
+            for item in unknown[:10]:
+                print("  " + item)
+    counts = db.title_history_counts()
+    print("Learned so far:" if counts else "Nothing learned yet.")
+    for pid, n in sorted(counts.items(), key=lambda kv: -kv[1]):
+        print(f"  {names.get(pid, pid)}: {n}")
+    if args.check:
+        from .metadata.playlist_learning import evaluate
+
+        if not names:
+            print("--check needs --catalog (the list of playlists).")
+            return 1
+        hints: dict[str, list[str]] = {}
+        for series in load_catalog(args.catalog).series.values():
+            if series.playlist_id:
+                hints.setdefault(series.playlist_id, []).append(series.name)
+        result = evaluate(db.title_history(), names, hints)
+        print(f"Self-check on your {result.total} past titles, each guessed from all the others:")
+        print(f"  right: {result.right}, wrong: {result.wrong}, no suggestion: {result.none} "
+              f"(of the suggestions it makes, {result.precision:.0%} are right)")
     return 0
 
 
@@ -103,7 +208,10 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
         if args.seed:
             created = seed_fake_lessons(ctx.db, args.seed)
             print(f"Seeded {args.seed} fake recordings ({created} new).")
-        orchestrator = Orchestrator(ctx, build_fake_steps(), cfg.retry)
+        from .storage.disk_guard import DiskGuard
+
+        guard = DiskGuard(cfg.data_dir, cfg.disk)
+        orchestrator = Orchestrator(ctx, build_fake_steps(), cfg.retry, gates=[guard])
 
         if args.forever:
             stop = threading.Event()
@@ -129,12 +237,31 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
     return cmd_status(cfg, args)
 
 
+def cmd_service(cfg: Config, _args: argparse.Namespace) -> int:
+    from .service import run_service
+
+    stop = threading.Event()
+    try:
+        if getattr(_args, "real", False):
+            from .context import build_real_context
+            from .steps.real_steps import build_real_steps
+
+            return run_service(cfg, stop, build_context=build_real_context, build_steps=build_real_steps)
+        return run_service(cfg, stop)
+    except KeyboardInterrupt:
+        stop.set()
+        return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="shiur", description="Shiur video pipeline")
     parser.add_argument("--config", type=Path, help="path to config.toml")
     parser.add_argument("--data-dir", type=Path, help="folder for the database and work files")
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("service", help="run forever as the background service (Task Scheduler starts this)")
+    p.add_argument("--real", action="store_true", help="the real steps with the folder/Whisper context from [source]")
 
     sub.add_parser("status", help="counts per state, and lessons that need attention")
 
@@ -159,6 +286,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("key")
     p = sub.add_parser("fake-approve", help="(fake) approve one waiting lesson for publishing")
     p.add_argument("code")
+    p = sub.add_parser("learn", help="teach it which playlist your past titles went to (title TAB playlist per line), or --show")
+    p.add_argument("file", type=Path, nargs="?", help="text file: a title, a TAB, a playlist name or id")
+    p.add_argument("--catalog", type=Path, help="catalog.json: lets the file use playlist names")
+    p.add_argument("--check", action="store_true", help="measure how well it would have guessed your past titles (needs --catalog)")
+    p = sub.add_parser("popup-demo", help="open the 'iPhone connected: transcribe?' window to try it")
+    p.add_argument("--seconds", type=float, default=120.0, help="no answer after this many seconds counts as No")
+    p = sub.add_parser("choose", help="choose, for each new video, whether to transcribe it (shows the time it takes)")
+    p.add_argument("--list", action="store_true", help="only show what is waiting")
+    p.add_argument("--all-yes", action="store_true", help="transcribe everything that is waiting")
+    p.add_argument("--all-no", action="store_true", help="skip transcription for everything that is waiting")
+    p = sub.add_parser("transcribe", help="transcribe a video file (or a part of it) and print the JSON path")
+    p.add_argument("file", type=Path)
+    p.add_argument("--from", dest="start", type=float, default=None, help="start, in seconds")
+    p.add_argument("--to", dest="end", type=float, default=None, help="end, in seconds")
     return parser
 
 
@@ -166,10 +307,15 @@ COMMANDS = {
     "status": cmd_status,
     "list": cmd_list,
     "run": cmd_run,
+    "service": cmd_service,
     "requeue": cmd_requeue,
     "retry": cmd_retry,
     "discard-action": cmd_discard_action,
     "fake-approve": cmd_fake_approve,
+    "transcribe": cmd_transcribe,
+    "choose": cmd_choose,
+    "popup-demo": cmd_popup_demo,
+    "learn": cmd_learn,
 }
 
 

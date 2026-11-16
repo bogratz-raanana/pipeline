@@ -1,0 +1,93 @@
+"""Reads the owner's replies from the mailbox and sends back what was understood.
+
+The service calls this once per cycle; it does its work at most every `every_s` seconds.
+
+For each new email: `process_reply` records the outcome in one transaction (the same email is never
+applied twice), then a confirmation or a question goes out in the same thread, then the email is
+marked read. If the AI is down (RetryableError) the email stays unread and is tried again later,
+and the owner is not asked anything because of our own outage. A crash between recording and
+sending leaves the email unread; the next round sees it as already processed and only marks it read,
+so in that rare moment the confirmation email is lost (the change itself is not).
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Callable
+
+from ..context import Context
+from ..errors import ShiurError
+from ..mail.compose import Addresses, compose_clarification, compose_confirmation
+from .apply import ApplyResult
+from .handler import find_lesson_code, process_reply
+from .interpreter import ReplyInterpreter
+from .policy import Envelope, PolicyConfig
+
+log = logging.getLogger("shiur.replies")
+
+
+class ReplyPoller:
+    def __init__(
+        self,
+        ctx: Context,
+        interpreter: ReplyInterpreter,
+        policy: PolicyConfig,
+        addresses: Addresses,
+        every_s: float = 30.0,
+        on_result: Callable[[Envelope, ApplyResult], None] | None = None,
+        quiet: Callable[[], bool] | None = None,
+    ) -> None:
+        self.ctx, self.interpreter, self.policy, self.addresses = ctx, interpreter, policy, addresses
+        self.every_s = every_s
+        self.on_result = on_result
+        self.quiet = quiet  # Shabbat and Yom Tov: no emails go out, so replies wait unread in the mailbox
+        self._last: float | None = None
+
+    def __call__(self) -> None:
+        if self.quiet is not None and self.quiet():
+            return
+        now = self.ctx.clock()
+        if self._last is not None and now - self._last < self.every_s:
+            return
+        self._last = now
+        self.poll()
+
+    def poll(self) -> int:
+        """Handle every new email once. Returns how many were handled."""
+        handled = 0
+        for env in self.ctx.mailbox.fetch_new():
+            try:
+                result = process_reply(self.ctx, env, self.interpreter, self.policy)
+                self._answer(env, result)
+            except ShiurError as exc:  # AI or mail service unavailable: leave it unread, try later
+                log.warning("reply %s not handled yet: %s", env.message_id, exc)
+                break
+            except Exception:  # noqa: BLE001 - one bad email must not stop the others or the service
+                log.exception("reply %s could not be handled", env.message_id)
+                continue
+            self.ctx.mailbox.mark_read(env.message_id)
+            handled += 1
+            if self.on_result:
+                self.on_result(env, result)
+        return handled
+
+    def _answer(self, env: Envelope, result: ApplyResult) -> None:
+        if result.status not in ("applied", "clarify"):
+            return  # ignored (not ours, not the owner) or already done: no email
+        code = find_lesson_code(env.subject)
+        lesson = self.ctx.db.get_lesson(code)
+        offered = dict(lesson.data.get("offered", {}))
+        thread = list(lesson.data.get("sent_message_ids", []))
+        title = lesson.data.get("subject_title") or (offered.get("titles") or [""])[0]
+        if result.status == "clarify":
+            msg = compose_clarification(
+                lesson.code, title, result.reasons, self.addresses, reply_message_id=env.message_id,
+                thread_message_ids=thread, playlists=list(dict(offered.get("playlists", {})).values()),
+                titles=list(offered.get("titles", ())),
+            )
+        else:
+            msg = compose_confirmation(
+                lesson.code, title, result, self.addresses, reply_message_id=env.message_id,
+                thread_message_ids=thread, playlists=dict(offered.get("playlists", {})),
+            )
+        self.ctx.mailbox.send(msg)  # once per Message-ID, so a repeat is harmless

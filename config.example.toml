@@ -15,3 +15,87 @@ code_prefix = "BM"
 max_attempts = 5
 base_delay_s = 30
 max_delay_s = 3600
+
+[disk]
+# Nothing is ever deleted automatically. Below pause_factor x largest_file_gb of free space,
+# ingest and rendering pause and resume by themselves when space returns; below warn_factor x
+# largest_file_gb you get a warning first.
+largest_file_gb = 3.6
+pause_factor = 2.5
+warn_factor = 5.0
+
+[quiet]
+# No uploads, emails or publishing during Shabbat and Yom Tov (times from the Hebrew calendar
+# for this location; the offsets are cautious, so quiet starts early and ends late).
+enabled = true
+latitude = 32.184
+longitude = 34.871
+altitude = 40
+timezone = "Asia/Jerusalem"
+candle_lighting_minutes = 40
+havdalah_minutes = 42
+# Extra daily quiet hours, e.g. "23:00-06:00". Empty means none.
+fixed_hours = ""
+# true: also pause local work (copying, transcribing, rendering) while quiet.
+pause_processing = false
+
+[filter]
+min_minutes = 20        # shorter recordings are rejected without asking the AI
+sample_start_s = 60     # the part of the recording that is transcribed and shown to the AI
+sample_end_s = 180
+min_confidence = 0.7    # accept only when the AI is at least this sure
+
+[trim]
+head_minutes = 10         # how much of the start and end the AI reads
+tail_minutes = 10
+min_confidence = 0.8      # below this a side is left uncut and flagged
+min_silence_s = 0.6       # a pause this long is a place to cut
+snap_window_s = 20        # farthest a cut may move to reach a pause
+pad_s = 0.4               # kept before the first and after the last lesson word
+min_keep_fraction = 0.5   # a plan keeping less than this of the video is not trusted
+
+[transcribe]
+model = "ivrit-ai/whisper-large-v3-turbo-ct2"   # slower, more accurate: "ivrit-ai/whisper-large-v3-ct2"
+threads = 4
+initial_prompt = ""   # a glossary of rabbis names and common terms
+mode = "popup"        # "popup": a window asks the moment the phone connects (No is the default; the answer covers that whole connection); "wait": wait for `shiur choose`; "always" / "never"
+popup_timeout_s = 120 # no answer in this many seconds counts as No
+connect_check_s = 3   # how often the service checks whether the phone is connected
+device_check_s = 30   # how often it looks at a connected phone for new videos
+speed_ratio = 0.76    # seconds of work per second of video; measured on the laptop, then learned from real runs on this PC
+
+[edit]
+width = 1920
+height = 1080
+fps = 30
+encoder = "h264_qsv"      # Intel Quick Sync; falls back to libx264 if it will not start
+qsv_quality = 23
+x264_crf = 20
+preset = "medium"
+noise_reduction_db = 12
+logo_x = 0.02             # placeholders: fractions of the frame
+logo_y = 0.03
+logo_width = 0.12
+logo_opacity = 0.9
+
+[mail]
+# Real addresses are set in Phase 14. Replies are obeyed only from `to`, and only when our own
+# receiving server vouches for them (DMARC).
+sender = "bot@shiur.invalid"
+to = "owner@shiur.invalid"
+message_id_domain = "shiur.invalid"
+trusted_authserv = ""   # e.g. "mx.google.com"
+require_dmarc = true
+reply_poll_s = 30       # how often the service looks for the owner's replies
+
+[digest]
+# A summary email once a day (on weekly_weekday: the weekly one instead; Monday=0 ... Sunday=6).
+enabled = true
+hour = 8            # local time; nothing is sent during quiet hours
+weekly_weekday = 6
+
+[source]
+# Where the real pipeline reads from. Until the iPhone reader exists, a folder plays the phone.
+device_folder = ""
+catalog_path = ""      # catalog.json (rabbis, series, playlists)
+style_guide_path = ""  # STYLE_GUIDE.md, made by tools/build_style_guide.py
