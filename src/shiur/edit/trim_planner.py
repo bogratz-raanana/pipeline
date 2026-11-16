@@ -166,6 +166,13 @@ def plan_trim(
     silences = _silences(_words(transcript), duration_s, cfg.min_silence_s)
     flags: list[str] = []
     start = end = None
+    head_s, tail_from = cfg.head_minutes * 60, duration_s - cfg.tail_minutes * 60
+    if ai_start is not None and ai_start > head_s:
+        flags.append("start_outside_excerpt")  # the AI only saw the first minutes: it cannot know
+        ai_start = None
+    if ai_end is not None and ai_end < tail_from:
+        flags.append("end_outside_excerpt")
+        ai_end = None
     if ai_start is not None:
         if start_conf < cfg.min_confidence:
             flags.append("low_confidence_start")

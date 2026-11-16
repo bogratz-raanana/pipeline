@@ -1,6 +1,6 @@
 # STATUS.md — where the work stopped
 
-Last updated: 2026-11-16 (laptop), checked against git (branch `phase1-skeleton`, last commit `bbc80f2`) and `uv run pytest` (1263 passed). Software installed on the LAPTOP only, with Shalev's OK: FFmpeg 9.0.2 (winget), faster-whisper + the ivrit.ai turbo model (~1.5 GB in the HuggingFace cache). `yt-dlp` ran via `uvx` only (nothing installed).
+Last updated: 2026-11-16 (laptop), checked against git (branch `phase1-skeleton`, last commit `bbc80f2`) and `uv run pytest` (1268 passed). Software installed on the LAPTOP only, with Shalev's OK: FFmpeg 9.0.2 (winget), faster-whisper + the ivrit.ai turbo model (~1.5 GB in the HuggingFace cache). `yt-dlp` ran via `uvx` only (nothing installed).
 
 Branch: `phase1-skeleton`
 
@@ -8,6 +8,12 @@ Branch: `phase1-skeleton`
 - Phase 1 — skeleton, state store, orchestrator
 - Phase 9 — approval email (everything except the real Gmail connection)
 - Phase 10 — reply handling
+
+## Second review round (2026-11-16), fixed and committed
+- Trim planner: a start/end the AI gives outside the part of the transcript it was shown is ignored and flagged (`start_outside_excerpt`, `end_outside_excerpt`); before, a guessed cut at 25:00 of a 60-minute lesson passed the 50% rule
+- The connection window no longer stalls the service (it waits in its own thread: `PlugInWatcher(background_ask=True)`), and no window pops up in quiet hours (the answer is No)
+- Each service hook (phone watcher, replies, digest) runs on its own; a reply that keeps failing gets 3 tries, not an AI call every 30 s; the digest's "safe to clear" list now comes from the verified `raw` artifacts (the columns it read were never written)
+- Looked at and NOT changed: the placeholder thumbnail is always a plain blue image (`PlaceholderThumbnailProvider()` gets no ffmpeg path, so the frame-grab branch never runs; needs a real-FFmpeg try); `_main` pairs recordings with profiles by index (fine while every recording is probed); `reply_result` scans events (fine at this size); the ClaudeLLM is built when `ANTHROPIC_API_KEY` is set (nothing runs without a key Shalev supplies); the review's chapter claim was wrong (the `elif` does force 00:00)
 
 ## Built after aebb1ab (committed in the review-fixes commit) (from an independent code review of the three commits)
 - Fixed: `render()` reused the old `final.mp4` after a rejected cut (the re-cut would have re-uploaded the old video; the output is now remembered together with a key of its inputs); publish actions are keyed per video id (a re-cut video got no title/playlist/thumbnail); the approval email's thumbnail is the stored artifact, not the last file in the folder; a bad reply no longer blocks the replies behind it; a daily YouTube quota waits for the reset (no attempts used); the PC is kept awake BEFORE a long step (`Orchestrator.has_work`); wrong install hint for faster-whisper

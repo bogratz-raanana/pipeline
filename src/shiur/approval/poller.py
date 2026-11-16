@@ -25,6 +25,7 @@ from .interpreter import ReplyInterpreter
 from .policy import Envelope, PolicyConfig
 
 log = logging.getLogger("shiur.replies")
+MAX_FAILURES = 3
 
 
 class ReplyPoller:
@@ -43,7 +44,7 @@ class ReplyPoller:
         self.on_result = on_result
         self.quiet = quiet  # Shabbat and Yom Tov: no emails go out, so replies wait unread in the mailbox
         self._last: float | None = None
-        self._failed: set[str] = set()
+        self._failed: dict[str, int] = {}  # message id -> failures; after MAX_FAILURES it is left alone
 
     def __call__(self) -> None:
         if self.quiet is not None and self.quiet():
@@ -58,6 +59,8 @@ class ReplyPoller:
         """Handle every new email once. Returns how many were handled."""
         handled = 0
         for env in self.ctx.mailbox.fetch_new():
+            if self._failed.get(env.message_id, 0) >= MAX_FAILURES:
+                continue  # it keeps failing: no more AI calls for it
             try:
                 faults.set_current("REPLY")
                 faults.crash_point("before_apply")
@@ -69,9 +72,9 @@ class ReplyPoller:
                 log.warning("reply %s not handled yet: %s", env.message_id, exc)
                 break
             except Exception:  # noqa: BLE001 - one bad email must not stop the others or the service
-                if env.message_id not in self._failed:  # logged once, not every round
-                    log.exception("reply %s could not be handled", env.message_id)
-                    self._failed.add(env.message_id)
+                self._failed[env.message_id] = self._failed.get(env.message_id, 0) + 1
+                log.exception("reply %s could not be handled (failure %d of %d)",
+                              env.message_id, self._failed[env.message_id], MAX_FAILURES)
                 continue
             self.ctx.mailbox.mark_read(env.message_id)
             handled += 1

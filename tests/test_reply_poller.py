@@ -171,4 +171,10 @@ def test_one_bad_email_does_not_block_the_ones_after_it(ctx, monkeypatch):
     assert p.poll() == 1  # the second was handled although the first fails
     assert ctx.db.get_lesson(lesson.id).state == State.PUBLISH_APPROVED
     assert (ctx.mailbox.inbox / "a.txt").is_file()  # the bad one stays unread
-    assert p.poll() == 0 and p._failed == {"<r1@mail>"}  # and is not logged again every round
+    assert p.poll() == 0 and p._failed == {"<r1@mail>": 2}  # it keeps failing ...
+    p.poll()
+    calls = []
+    real_process = poller_module.process_reply
+    monkeypatch.setattr(poller_module, "process_reply", lambda *a: calls.append(1) or real_process(*a))
+    p.poll()
+    assert calls == []  # ... and after three failures no more AI calls are spent on it

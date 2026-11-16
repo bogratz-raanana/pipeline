@@ -275,3 +275,42 @@ def test_a_failing_watcher_does_not_stop_the_service_loop(rig):
 
     Orchestrator(rig, build_real_steps(), rig.cfg.retry).run_forever(stop, poll_seconds=0.01, before_cycle=bad)
     assert len(calls) == 2
+
+
+def test_in_the_background_the_service_goes_on_while_the_window_is_open(rig):
+    import threading
+
+    ctx = rig
+    release, asked = threading.Event(), []
+
+    def ask(ratio, timeout_s):
+        asked.append(1)
+        release.wait(5)
+        return True
+
+    clock = Clock()
+    phone = Phone(ctx.device.root)
+    ctx.device = phone
+    add_video(phone, "a.MOV")
+    w = PlugInWatcher(ctx, ask=ask, monotonic=clock, sleep=lambda s: None, background_ask=True)
+    step(w, clock)  # returns at once although the window is still open
+    step(w, clock)
+    assert w.connection is None and ctx.db.list_lessons() == [] and asked == [1]
+    release.set()
+    w._asker.join(5)
+    step(w, clock)  # the answer is in: the connection starts and the video is taken
+    assert w.connection is not None and w.connection.choice == "full"
+    assert len(ctx.db.list_lessons()) == 1
+
+
+def test_no_window_during_quiet_hours_the_answer_is_no(rig):
+    ctx = rig
+    clock = Clock()
+    phone = Phone(ctx.device.root)
+    ctx.device = phone
+    add_video(phone, "a.MOV")
+    asked = []
+    w = PlugInWatcher(ctx, ask=lambda r, t: asked.append(1) or True, monotonic=clock,
+                      sleep=lambda s: None, quiet=lambda: True)
+    step(w, clock)
+    assert asked == [] and w.connection is not None and w.connection.choice == "skip"

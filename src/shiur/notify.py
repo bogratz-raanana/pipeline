@@ -48,7 +48,7 @@ def build_digest(ctx: Context, kind: str, addresses: Addresses, free_bytes: int 
     safe = [
         x.code
         for x in lessons
-        if any(r["sha256"] and r["local_path"] for r in db.recordings_for(x.id))
+        if db.latest_artifact(x.id, "raw") is not None  # copied and hash-verified (copy_verified)
     ]
     body = _env.get_template("digest.txt.j2").render(
         kind=kind,

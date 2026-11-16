@@ -95,7 +95,17 @@ def test_null_means_the_lesson_already_starts_or_ends_there():
 def test_a_plan_that_throws_away_most_of_the_video_is_not_trusted():
     tr = transcript(speech(0, 100) + speech(103, 200) + speech(2000, 3600), 3600.0)
     plan = plan_trim(tr, 3600.0, CFG, ai(start=2000.0))  # would keep only 44%
-    assert not plan.trimmed and "implausible_trim" in plan.flags
+    assert not plan.trimmed and "start_outside_excerpt" in plan.flags
+
+
+def test_a_cut_outside_the_part_the_ai_was_shown_is_never_believed():
+    """The AI reads only the first and last minutes. A start at 25:00 of a 60-minute lesson would keep
+    58% (so the 50% rule alone would let it through): it is a guess, not something it saw."""
+    tr = transcript(speech(0, 100) + speech(103, 1499) + speech(1501, 3600), 3600.0)
+    plan = plan_trim(tr, 3600.0, CFG, ai(start=1500.0))
+    assert not plan.trimmed and plan.start == 0.0 and "start_outside_excerpt" in plan.flags
+    plan = plan_trim(tr, 3600.0, CFG, ai(end=1500.0))
+    assert not plan.trimmed and plan.end == 3600.0 and "end_outside_excerpt" in plan.flags
 
 
 @pytest.mark.parametrize("bad", [

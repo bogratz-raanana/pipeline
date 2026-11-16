@@ -257,3 +257,28 @@ def test_no_digest_during_quiet_hours_or_when_switched_off(ctx, clock):
     DigestSchedule(ctx, DigestConfig(), ADDR, "Asia/Jerusalem", quiet=lambda: True)()
     DigestSchedule(ctx, DigestConfig(enabled=False), ADDR, "Asia/Jerusalem")()
     assert ctx.mailbox.attempts() == []
+
+
+def test_a_failing_hook_does_not_stop_the_hooks_after_it():
+    from shiur.service import _run_hooks
+
+    ran = []
+
+    def broken():
+        raise RuntimeError("device error")
+
+    _run_hooks([broken, lambda: ran.append("replies"), lambda: ran.append("digest")])
+    assert ran == ["replies", "digest"]
+
+
+def test_the_digest_lists_copied_and_verified_lessons_as_safe_to_clear(ctx):
+    from shiur.models import ArtifactSpec, StepResult
+
+    seed_fake_lessons(ctx.db, 1)
+    lesson = ctx.db.list_lessons()[0]
+    raw = ctx.cfg.work_dir / lesson.code / "raw.mov"
+    raw.parent.mkdir(parents=True, exist_ok=True)
+    raw.write_bytes(b"video")
+    ctx.db.commit_step(lesson.id, lesson.state, StepResult(State.COPIED, [ArtifactSpec("raw", raw, sha256="ab" * 32)]))
+    body = build_digest(ctx, "daily", ADDR, free_bytes=1).get_content()
+    assert lesson.code in body  # listed as safe to clear from the phone

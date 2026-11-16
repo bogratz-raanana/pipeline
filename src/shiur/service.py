@@ -42,6 +42,15 @@ def _disk_toast(level: DiskLevel, free_bytes: int) -> None:
         toast("שיעורים: העיבוד נעצר", f"נותרו {gb:.1f} ג״ב בלבד. פנו מקום והעיבוד יימשך מעצמו.")
 
 
+def _run_hooks(hooks) -> None:
+    """Each hook on its own: one that keeps failing must not keep the others from running."""
+    for hook in hooks:
+        try:
+            hook()
+        except Exception:  # noqa: BLE001
+            log.exception("a service hook failed: %r", hook)
+
+
 def _reply_poller(cfg: Config, ctx: Context, quiet: Callable[[], bool]):
     """Reads the owner's replies (needs the AI to understand them; with none, replies are not read)."""
     if ctx.llm is None:
@@ -81,7 +90,9 @@ def run_service(
                 gates.append(DeviceGate(ctx.device))  # no phone: copying waits, nothing fails
             cut_notice = CutOffNotice(toast, ctx.clock) if ctx.device is not None else None
             watcher = (
-                PlugInWatcher(ctx, notify=toast, on_connect=cut_notice.resumed) if cut_notice else None
+                PlugInWatcher(
+                    ctx, notify=toast, on_connect=cut_notice.resumed, quiet=quiet_gate.quiet_now, background_ask=True,
+                ) if cut_notice else None
             )
             replies = _reply_poller(cfg, ctx, quiet_gate.quiet_now)
             digest = DigestSchedule(
@@ -96,7 +107,7 @@ def run_service(
             try:
                 orchestrator.run_forever(
                     stop, poll_seconds=poll_seconds, on_busy=awake.set,
-                    before_cycle=(lambda: [hook() for hook in cycle_hooks]) if cycle_hooks else None,
+                    before_cycle=(lambda: _run_hooks(cycle_hooks)) if cycle_hooks else None,
                 )
             finally:
                 awake.set(False)

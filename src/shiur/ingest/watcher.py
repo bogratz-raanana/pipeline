@@ -12,6 +12,7 @@ often and cheaply (`connect_check_s`); the phone's video list only every `device
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -87,8 +88,14 @@ class PlugInWatcher:
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         on_connect: Callable[[], None] | None = None,
+        quiet: Callable[[], bool] | None = None,
+        background_ask: bool = False,
     ) -> None:
         self.ctx, self.ask, self.notify = ctx, ask, notify
+        self.quiet = quiet  # Shabbat and Yom Tov: no window pops up; the answer is No
+        self.background_ask = background_ask  # the window waits in its own thread: the service goes on working
+        self._asker: threading.Thread | None = None
+        self._answer: bool | None = None
         self.on_connect = on_connect  # for example: CutOffNotice.resumed
         self.monotonic, self.sleep = monotonic, sleep
         self.connection: Connection | None = None
@@ -124,22 +131,51 @@ class PlugInWatcher:
         if not self._connected():
             if self.connection is not None:
                 log.info("phone disconnected (connection %s ended)", self.connection.id)
-            self.connection, self._told_locked = None, False
+            self.connection, self._told_locked, self._asker = None, False, None  # an answer to the old connection is dropped
             self._next_discover = 0.0  # look straight away at the next connection
             return
 
         if self.connection is None:  # the moment of connecting
-            self._start_connection()
+            if not self._start_connection():
+                return  # still waiting for the owner's answer
             self._next_discover = 0.0
         if now >= self._next_discover:
             self._next_discover = now + cfg.device_check_s
             self._copy_new_videos()
 
-    def _start_connection(self) -> None:
+    def _popup_answer(self, cfg) -> bool | None:
+        """True/False once the owner (or the timeout) has answered; None while the window is still open."""
+        if self.quiet is not None and self.quiet():
+            return False
+        ratio_now = ratio(self.ctx.db, cfg)
+        if not self.background_ask:
+            return bool(self.ask(ratio_now, cfg.popup_timeout_s))
+        if self._asker is None:
+            self._answer = None
+
+            def run() -> None:
+                try:
+                    self._answer = bool(self.ask(ratio_now, cfg.popup_timeout_s))
+                except Exception:  # noqa: BLE001 - no window means No
+                    log.exception("the connection window failed")
+                    self._answer = False
+
+            self._asker = threading.Thread(target=run, daemon=True)
+            self._asker.start()
+            return None
+        if self._asker.is_alive():
+            return None
+        self._asker, answer = None, self._answer
+        return bool(answer)
+
+    def _start_connection(self) -> bool:
         cfg = self.ctx.cfg.transcribe
         choice = None
         if cfg.mode == "popup":
-            choice = FULL if self.ask(ratio(self.ctx.db, cfg), cfg.popup_timeout_s) else SKIP
+            answer = self._popup_answer(cfg)
+            if answer is None:
+                return False
+            choice = FULL if answer else SKIP
         self._count += 1
         self.connection = Connection(f"{int(self.ctx.clock())}-{self._count}", choice)
         log.info("phone connected (connection %s): transcribe=%s", self.connection.id, choice)
@@ -148,6 +184,7 @@ class PlugInWatcher:
                 self.on_connect()
             except Exception:  # noqa: BLE001 - a notice must never stop the watcher
                 log.exception("on_connect failed")
+        return True
 
     # ------------------------------------------------------------------ videos of this connection
 
