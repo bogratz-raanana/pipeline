@@ -7,3 +7,5 @@ __pycache__/
 pc-report.txt
 config.toml
 data/
+catalog.json
+past_titles.txt

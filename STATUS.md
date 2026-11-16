@@ -15,6 +15,11 @@ Branch: `phase1-skeleton`
 - `docs/GO_LIVE.md`: the step-by-step list. The first part is Shalev's own: Anthropic key, bot Gmail account, Google Cloud project, Desktop OAuth client. Then `uv add anthropic` (the package is still NOT installed), secrets, auth, config, doctor
 - NOT built: the iPhone reader (`ingest/afc_device.py`; needs the Phase 0 spike and the Apple Devices app), `tools/build_catalog.py`. NOT tried: any real Google or Anthropic call (the OAuth flow, Gmail Message-ID behaviour, `Authentication-Results`, the Claude adapter)
 
+## Phase 14 live setup (2026-11-16), committed
+- Done with Shalev: Anthropic key, bot Gmail `shiur.bot...@gmail.com`, Google Cloud OAuth client; all four secrets in Credential Manager; `shiur auth youtube|gmail` done; `shiur doctor --online` passed the 3 live checks (Claude, YouTube, Gmail). `config.toml` (git-ignored) holds the `[mail]` settings
+- New: `shiur doctor --online`, `shiur build-catalog [--titles FILE]` (`youtube/catalog_export.py`, read-only; writes `catalog.json` + `past_titles.txt`, both git-ignored). `build-catalog` NOT yet run for real
+- Still to do: run `build-catalog`, add rabbis/series by hand, `shiur learn past_titles.txt --catalog catalog.json --check`; set `[source] device_folder`, `catalog_path`, `style_guide_path`, intro/outro/logo; `doctor` until Ready; Windows task setup; 3 supervised lessons; check Gmail keeps our Message-ID. iPhone reader still not built
+
 ## Second review round (2026-11-16), fixed and committed
 - Trim planner: a start/end the AI gives outside the part of the transcript it was shown is ignored and flagged (`start_outside_excerpt`, `end_outside_excerpt`); before, a guessed cut at 25:00 of a 60-minute lesson passed the 50% rule
 - The connection window no longer stalls the service (it waits in its own thread: `PlugInWatcher(background_ask=True)`), and no window pops up in quiet hours (the answer is No)

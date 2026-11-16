@@ -309,18 +309,43 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("secrets", help="keys and sign-ins in Windows Credential Manager (never printed)")
     sp = p.add_subparsers(dest="action", required=True)
     sp.add_parser("status", help="which secrets are stored (not their values)")
-    sp.add_parser("anthropic", help="store the Anthropic API key (asked for without echo)")
+    q = sp.add_parser("anthropic", help="store the Anthropic API key (asked for without echo)")
+    q.add_argument("--clipboard", action="store_true", help="take the key from the clipboard (then clear it)")
     q = sp.add_parser("google-client", help="store the Google OAuth client from the downloaded client_secret_....json")
     q.add_argument("file", type=Path)
     q = sp.add_parser("delete", help="remove one stored secret")
     q.add_argument("name", choices=SECRET_NAMES)
-    sub.add_parser("doctor", help="check that everything is in place for the real service (nothing is sent)")
+    p = sub.add_parser("build-catalog", help="read the channel's playlists (and past titles) into catalog.json")
+    p.add_argument("--out", type=Path, default=Path("catalog.json"))
+    p.add_argument("--titles", type=Path, help="also write past video titles with their playlist (for `shiur learn`)")
+    p = sub.add_parser("doctor", help="check that everything is in place for the real service (nothing is sent)")
+    p.add_argument("--online", action="store_true",
+                   help="also make one tiny read-only call to Claude, YouTube and Gmail to prove the keys work")
     p = sub.add_parser("auth", help="sign in to Google once in the browser")
     p.add_argument("service", choices=("youtube", "gmail"))
     return parser
 
 
 SECRET_NAMES = ("anthropic", "youtube", "gmail", "google-client")
+
+
+def _read_clipboard() -> str:
+    import subprocess
+
+    import re
+
+    out = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", "Get-Clipboard"], capture_output=True, text=True, errors="replace",
+    )
+    # find the key inside the text: an invisible character or a stray line must not hide it
+    found = re.search(r"sk-ant-[A-Za-z0-9_\-]{20,}", out.stdout)
+    return found.group(0) if found else ""
+
+
+def _clear_clipboard() -> None:
+    import subprocess
+
+    subprocess.run(["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value ' '"], capture_output=True)
 
 
 def cmd_secrets(cfg: Config, args: argparse.Namespace) -> int:
@@ -336,12 +361,21 @@ def cmd_secrets(cfg: Config, args: argparse.Namespace) -> int:
             print(f"{name:14} {'stored' if store.get(name) else 'not set'}")
         return 0
     if args.action == "anthropic":
-        value = getpass.getpass("Paste the Anthropic API key (nothing is shown): ").strip()
+        if args.clipboard:
+            value = _read_clipboard()
+            if not value.startswith("sk-ant-"):
+                print("No Anthropic key found on the clipboard (a key starts with sk-ant- and is long). Copy it again.")
+                return 1
+        else:
+            value = getpass.getpass("Paste the Anthropic API key (nothing is shown): ").strip()
         if not value:
             print("Nothing entered; nothing stored.")
             return 1
         store.set("anthropic", value)
-        print("Stored. It is kept in Windows Credential Manager, not in any file.")
+        if args.clipboard:
+            _clear_clipboard()
+        print("Stored. It is kept in Windows Credential Manager, not in any file."
+              + (" The clipboard was cleared." if args.clipboard else ""))
         return 0
     if args.action == "google-client":
         client = store_client_from_json(store, Path(args.file).read_text(encoding="utf-8"))
@@ -354,7 +388,37 @@ def cmd_secrets(cfg: Config, args: argparse.Namespace) -> int:
     return 1
 
 
-def cmd_doctor(cfg: Config, _args: argparse.Namespace) -> int:
+def cmd_build_catalog(cfg: Config, args: argparse.Namespace) -> int:
+    """Read the channel (read-only): its playlists go into catalog.json, its past titles into a file for `shiur learn`."""
+    import json
+    import time
+
+    from .oauth import StoredToken, load_client
+    from .secrets import default_store
+    from .youtube.catalog_export import catalog_json, fetch_playlists, fetch_titles
+    from .youtube.http import UrllibTransport
+
+    store, transport = default_store(), UrllibTransport()
+    token = StoredToken(load_client(store), store, "youtube", transport=transport, clock=time.time)
+
+    def get(url: str):
+        return transport.request("GET", url, {"Authorization": f"Bearer {token.access_token()}"}, None, timeout=60.0)
+
+    playlists = fetch_playlists(get)
+    print(f"{len(playlists)} playlists on the channel:")
+    for pid, name in playlists.items():
+        print(f"  {name}")
+    existing = json.loads(args.out.read_text(encoding="utf-8")) if args.out.is_file() else None
+    args.out.write_text(catalog_json(playlists, existing), encoding="utf-8")
+    print(f"Wrote {args.out}. Rabbis and series (with their playlist) are still yours to add by hand.")
+    if args.titles:
+        rows = fetch_titles(get, playlists)
+        args.titles.write_text("\n".join(f"{t}\t{pid}" for t, pid in rows) + "\n", encoding="utf-8")
+        print(f"Wrote {len(rows)} past titles to {args.titles}. Next: shiur learn {args.titles} --catalog {args.out} --check")
+    return 0
+
+
+def cmd_doctor(cfg: Config, args: argparse.Namespace) -> int:
     """Is everything in place for `shiur service --production`? Nothing is sent and no secret is shown."""
     from .doctor import BAD, OK, check
     from .secrets import default_store
@@ -364,6 +428,13 @@ def cmd_doctor(cfg: Config, _args: argparse.Namespace) -> int:
     for status, text in results:
         print(f"{marks[status]} {text}")
     problems = sum(1 for status, _ in results if status == BAD)
+    if args.online:
+        from .doctor import check_online
+
+        print("\nLive check (read-only; Claude costs a fraction of a cent):")
+        for status, text in check_online(cfg, default_store()):
+            print(f"{marks[status]} {text}")
+            problems += status == BAD
     print()
     print("Ready." if not problems else f"{problems} thing(s) to fix before `shiur service --production`.")
     return 1 if problems else 0
@@ -384,6 +455,7 @@ def cmd_auth(cfg: Config, args: argparse.Namespace) -> int:
 
 
 COMMANDS = {
+    "build-catalog": cmd_build_catalog,
     "doctor": cmd_doctor,
     "secrets": cmd_secrets,
     "auth": cmd_auth,
@@ -408,7 +480,10 @@ def main(argv: list[str] | None = None) -> int:
         level=logging.INFO if args.verbose else logging.WARNING,
         format="%(asctime)s %(levelname)s %(message)s",
     )
-    cfg = load_config(args.config, args.data_dir)
+    config_path = args.config
+    if config_path is None and Path("config.toml").is_file():
+        config_path = Path("config.toml")  # the local settings next to the project
+    cfg = load_config(config_path, args.data_dir)
     try:
         return COMMANDS[args.command](cfg, args)
     except (ShiurError, LookupError) as exc:
