@@ -109,7 +109,7 @@ def run_ffprobe(path: Path) -> dict:
         raise PermanentError("ffprobe was not found; install FFmpeg, then requeue the lesson")
     out = subprocess.run(
         [exe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     if out.returncode != 0:
         raise PermanentError(f"ffprobe could not read {path.name}: {out.stderr.strip()[:200]}")

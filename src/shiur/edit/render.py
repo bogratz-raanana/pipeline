@@ -168,7 +168,7 @@ def _probe_duration(path: Path) -> float:
         raise PermanentError("ffprobe was not found; install FFmpeg")
     out = subprocess.run(
         [exe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     try:
         return float(out.stdout.strip())
@@ -220,7 +220,7 @@ def render(
     flags = 0x00004000 if os.name == "nt" else 0  # below-normal priority: the PC stays usable
 
     def go(cmd: list[str]) -> subprocess.CompletedProcess:
-        return run(cmd, capture_output=True, text=True, check=False, creationflags=flags)
+        return run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, creationflags=flags)
 
     inputs, graph, maps = build_graph(edl, plans, has_audio, cfg, sources, audio_only=True)
     first = go(build_command(ffmpeg, inputs, graph, maps, out_path, cfg, None))

@@ -26,7 +26,7 @@ def ask_connection(
         proc = runner(
             [sys.executable, "-m", "shiur.popup_window"],
             input=json.dumps({"timeout_s": timeout_s, "ratio": ratio}),
-            capture_output=True, text=True, encoding="utf-8", timeout=timeout_s + 20, check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_s + 20, check=False,
         )
         if proc.returncode != 0:
             log.warning("transcription window failed (%s): %s", proc.returncode, (proc.stderr or "").strip()[-200:])

@@ -63,7 +63,7 @@ def extract(video_path: Path, out_wav: Path, start: float | None = None, end: fl
     flags = BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 0
     proc = subprocess.run(
         build_command(ffmpeg, video_path, tmp, start, end),
-        capture_output=True, text=True, check=False, creationflags=flags,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, creationflags=flags,
     )
     if proc.returncode != 0 or not tmp.is_file() or tmp.stat().st_size <= _WAV_HEADER:
         tmp.unlink(missing_ok=True)
