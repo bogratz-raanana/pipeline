@@ -205,3 +205,8 @@ def test_ordinary_mixed_language_text_is_not_mistaken_for_a_trick():
     assert T.has_mixed_script_word("Publish from my iPhone") is False
     assert T.has_mixed_script_word("תפרסם מה-iPhone") is False
     assert T.contains_publish_instruction("Publish from my iPhone") is True
+
+
+def test_a_header_folded_over_several_lines_still_passes():
+    folded = "mx.google.com;\r\n       dkim=pass;\r\n       dmarc=pass (p=NONE sp=NONE)\r\n\theader.from=example.org"
+    assert authentication_passes(folded, OWNER, CFG) is True

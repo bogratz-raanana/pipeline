@@ -56,6 +56,12 @@ class AuthError(RetryableError):
     """The access token was refused. Get a fresh one and try again."""
 
 
+class SignInExpired(PermanentError, AuthError):
+    """Google no longer accepts the stored sign-in (`invalid_grant`): retrying cannot help, the
+    owner must sign in again. Still an AuthError for callers that check for one, but the
+    orchestrator sees a PermanentError first and halts with the message."""
+
+
 class StateConflict(ShiurError):
     """The lesson was not in the state the caller expected, so nothing was changed."""
 

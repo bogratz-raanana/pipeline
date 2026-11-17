@@ -438,3 +438,39 @@ def test_a_refused_connection_is_a_retryable_error():
         port = probe.getsockname()[1]  # nothing listens here once the socket closes
     with pytest.raises(RetryableError):
         UrllibTransport().request("GET", f"http://127.0.0.1:{port}/", {}, None, timeout=2)
+
+
+@pytest.mark.parametrize("status", [400, 403, 429])
+def test_a_daily_upload_limit_waits_for_the_reset_whatever_the_status(client, server, status):
+    server.inject(lambda m, u, h, b: True, error(status, "uploadLimitExceeded"))
+    with pytest.raises(QuotaExceeded):
+        client.privacy("vid1")
+
+
+def test_a_short_rate_limit_is_not_turned_into_a_day_long_wait(client, server):
+    server.inject(lambda m, u, h, b: True, error(429, "rateLimitExceeded"))
+    with pytest.raises(RetryableError) as caught:
+        client.privacy("vid1")
+    assert not isinstance(caught.value, QuotaExceeded)
+
+
+class InvalidatingToken(CountingToken):
+    def __init__(self):
+        super().__init__()
+        self.invalidated = 0
+
+    def invalidate(self):
+        self.invalidated += 1
+
+
+def test_a_refused_token_is_renewed_and_the_request_sent_once_more(ctx, clock, server, video_file):
+    token = InvalidatingToken()
+    client = YouTubeClient(server, token, QuotaLedger(ctx.db, clock), DbUploadSessions(ctx.db), chunk_size=CHUNK)
+    video_id = client.upload_private(CODE, video_file)
+    server.inject(lambda m, u, h, b: m == "GET" and "videos" in u, error(401, "authError"))
+    assert client.privacy(video_id) == "private" and token.invalidated == 1
+    server.inject(lambda m, u, h, b: m == "GET" and "videos" in u, error(401, "authError"))
+    server.inject(lambda m, u, h, b: m == "GET" and "videos" in u, error(401, "authError"))
+    with pytest.raises(AuthError):
+        client.privacy(video_id)
+    assert token.invalidated == 2

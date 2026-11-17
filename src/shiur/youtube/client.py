@@ -34,6 +34,8 @@ MAX_DESCRIPTION_BYTES = 5000
 PRIVACY_VALUES = ("private", "public", "unlisted")
 
 _QUOTA_REASONS = {"quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "uploadLimitExceeded", "userRateLimitExceeded"}
+# Limits that only reset with the day: whatever 4xx status they come with, wait for the reset.
+_DAILY_REASONS = {"quotaExceeded", "dailyLimitExceeded", "uploadLimitExceeded"}
 # Fields YouTube returns but refuses to accept back in an update.
 _READ_ONLY_STATUS = {"uploadStatus", "failureReason", "rejectionReason", "madeForKids"}
 _READ_ONLY_SNIPPET = {"publishedAt", "channelId", "channelTitle", "thumbnails", "liveBroadcastContent", "localized"}
@@ -119,7 +121,7 @@ class YouTubeClient:
         status = response.status
         if status == 401:
             raise AuthError("the access token was refused")
-        if status == 403 and reason in _QUOTA_REASONS:
+        if (status == 403 and reason in _QUOTA_REASONS) or (400 <= status < 500 and reason in _DAILY_REASONS):
             raise QuotaExceeded(f"YouTube says: {reason}", retry_after=next_pacific_midnight(self.ledger.clock()))
         if status in (408, 429) or status >= 500:
             raise RetryableError(f"YouTube answered {status} {reason or message}".strip())
@@ -138,11 +140,17 @@ class YouTubeClient:
     ) -> Response:
         if method_name:
             self.ledger.reserve(method_name)  # counted BEFORE sending, so a failure is counted too
-        sent = {"Authorization": f"Bearer {self.tokens.access_token()}", **(headers or {})}
         if json_body is not None:
             body = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
-            sent.setdefault("Content-Type", "application/json; charset=UTF-8")
-        response = self.transport.request(http_method, url, sent, body, self.timeout)
+        for attempt in range(2):
+            sent = {"Authorization": f"Bearer {self.tokens.access_token()}", **(headers or {})}
+            if json_body is not None:
+                sent.setdefault("Content-Type", "application/json; charset=UTF-8")
+            response = self.transport.request(http_method, url, sent, body, self.timeout)
+            invalidate = getattr(self.tokens, "invalidate", None)
+            if response.status != 401 or attempt or invalidate is None:
+                break
+            invalidate()  # the cached token was refused (revoked or expired early): get a new one once
         if response.status not in expect:
             self._raise_for(response)
         return response

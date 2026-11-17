@@ -31,6 +31,9 @@ class FakeMailbox:
     def has(self, message_id: str) -> bool:
         return self._path(message_id).exists()
 
+    def sent_as(self, message_id: str) -> tuple[str, str | None]:
+        return message_id, None  # the fake keeps our Message-ID and has no threads
+
     def attempts(self) -> list[str]:
         log = self.outbox / ATTEMPTS_LOG
         return log.read_text(encoding="utf-8").split() if log.exists() else []

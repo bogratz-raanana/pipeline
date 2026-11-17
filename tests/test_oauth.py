@@ -120,3 +120,37 @@ def test_refresh_failures_are_sorted_into_the_pipelines_kinds():
         token = StoredToken(CLIENT, store, "youtube", transport=Google(answer), clock=Clock())
         with pytest.raises(kind):
             token.access_token()
+
+
+def test_an_expired_sign_in_halts_and_says_how_to_fix_it():
+    from shiur.errors import SignInExpired
+    store = MemoryStore()
+    store.set("gmail", "R1")
+    token = StoredToken(CLIENT, store, "gmail", transport=Google((400, {"error": "invalid_grant"})), clock=Clock())
+    with pytest.raises(SignInExpired, match="shiur auth gmail") as caught:
+        token.access_token()
+    assert isinstance(caught.value, PermanentError)  # the orchestrator halts instead of retrying
+
+
+def test_an_html_error_page_from_the_token_endpoint_is_retried():
+    store = MemoryStore()
+    store.set("youtube", "R1")
+
+    class Html(Google):
+        def request(self, method, url, headers, body, timeout=60.0):
+            return Response(502, {}, b"<html>Bad Gateway</html>")
+
+    token = StoredToken(CLIENT, store, "youtube", transport=Html(), clock=Clock())
+    with pytest.raises(RetryableError) as caught:
+        token.access_token()
+    assert not isinstance(caught.value, PermanentError)
+
+
+def test_invalidate_forces_a_fresh_access_token():
+    store = MemoryStore()
+    store.set("youtube", "R1")
+    google = Google((200, {"access_token": "A1", "expires_in": 3600}), (200, {"access_token": "A2", "expires_in": 3600}))
+    token = StoredToken(CLIENT, store, "youtube", transport=google, clock=Clock())
+    assert token.access_token() == "A1"
+    token.invalidate()
+    assert token.access_token() == "A2" and len(google.calls) == 2

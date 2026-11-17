@@ -22,7 +22,7 @@ import webbrowser
 from dataclasses import dataclass
 from typing import Callable, Mapping, Sequence
 
-from .errors import AuthError, PermanentError, RetryableError
+from .errors import AuthError, PermanentError, RetryableError, SignInExpired
 from .secrets import SecretStore
 from .youtube.http import Transport, UrllibTransport
 
@@ -147,7 +147,10 @@ def authorize(
         "code": result["code"], "client_id": client.client_id, "client_secret": client.client_secret,
         "redirect_uri": redirect, "grant_type": "authorization_code", "code_verifier": verifier,
     })
-    body = response.json()
+    try:
+        body = response.json()
+    except ValueError:  # not JSON (an HTML error page): reported by the status check below
+        body = {}
     if response.status != 200 or "refresh_token" not in body:
         raise PermanentError(f"Google did not give a refresh token ({response.status} {body.get('error', '')})")
     granted = set(str(body.get("scope", "")).split())
@@ -181,18 +184,23 @@ class StoredToken:
             refresh = self.store.get(self.key)
             if not refresh:
                 raise AuthError(f"not signed in yet: run `shiur auth {self.key}`")
+            response = _post_token(self.transport, {
+                "client_id": self.client.client_id, "client_secret": self.client.client_secret,
+                "refresh_token": refresh, "grant_type": "refresh_token",
+            })
             try:
-                response = _post_token(self.transport, {
-                    "client_id": self.client.client_id, "client_secret": self.client.client_secret,
-                    "refresh_token": refresh, "grant_type": "refresh_token",
-                })
-            except RetryableError:
-                raise
-            body = response.json()
+                body = response.json()
+            except ValueError as exc:  # e.g. an HTML error page from an outage
+                raise RetryableError(f"could not refresh the access token ({response.status})") from exc
             if response.status == 400 and body.get("error") == "invalid_grant":
-                raise AuthError(f"Google no longer accepts the stored sign-in: run `shiur auth {self.key}` again")
+                raise SignInExpired(f"Google no longer accepts the stored sign-in: run `shiur auth {self.key}` again")
             if response.status != 200 or "access_token" not in body:
                 raise RetryableError(f"could not refresh the access token ({response.status})")
             self._token = body["access_token"]
             self._expires = self.clock() + float(body.get("expires_in", 3600))
             return self._token
+
+    def invalidate(self) -> None:
+        """Forget the cached access token (Google refused it), so the next call refreshes."""
+        with self._lock:
+            self._token, self._expires = None, 0.0

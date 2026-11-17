@@ -64,8 +64,8 @@ def build_chapters(
 
     chapters: list[Chapter] = []
     for start, title in picked:
-        if start >= final_duration:
-            continue
+        if final_duration - start < MIN_CHAPTER_S:
+            continue  # past the end, or too short before it (YouTube would drop ALL chapters)
         if chapters and start - chapters[-1].start < MIN_CHAPTER_S:
             continue  # too close to the previous one: the earlier one wins
         chapters.append(Chapter(start, title))

@@ -119,6 +119,7 @@ def authentication_passes(results: str | None, sender_address: str, cfg: PolicyC
     must be for the sender's own domain. Duplicates, extra servers or conflicting results fail."""
     if not results:
         return False
+    results = " ".join(results.split())  # a header folded over several lines is one line
     parts = [p.strip() for p in _COMMENT.sub(" ", results).split(";") if p.strip()]
     if not parts:
         return False

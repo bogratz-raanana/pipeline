@@ -8,7 +8,7 @@ from email.message import EmailMessage
 
 import pytest
 
-from shiur.errors import AuthError, PermanentError, RetryableError
+from shiur.errors import AuthError, PermanentError, QuotaExceeded, RetryableError
 from shiur.mail.gmail import GmailMailbox
 from shiur.youtube.client import StaticToken
 from shiur.youtube.http import Response
@@ -27,6 +27,8 @@ class FakeGmail:
         self.messages: dict[str, dict] = {}
         self.calls: list[tuple[str, str]] = []
         self.fail_next: Response | None = None
+        self.replace_ids = False  # act like Gmail giving a sent mail its own Message-ID
+        self.sent_bodies: list[dict] = []
         self._n = 0
 
     def deliver(self, message_id, sender=OWNER, subject="Re: [BM-1] לאישור", body="Title 1", unread=True,
@@ -45,7 +47,10 @@ class FakeGmail:
     def request(self, method, url, headers, body, timeout=60.0):
         self.calls.append((method, url))
         assert headers["Authorization"] == "Bearer TOKEN"
-        if self.fail_next:
+        if isinstance(self.fail_next, list):  # several failures in a row
+            if self.fail_next:
+                return self.fail_next.pop(0)
+        elif self.fail_next:
             response, self.fail_next = self.fail_next, None
             return response
         parts = urllib.parse.urlsplit(url)
@@ -58,15 +63,21 @@ class FakeGmail:
             else:
                 hits = [m for m in reversed(list(self.messages.values())) if "UNREAD" in m["labelIds"] and f"from:{OWNER}" in query
                         and any(h["name"] == "From" and OWNER in h["value"] for h in m["payload"]["headers"])]
-            return Response(200, {}, json.dumps({"messages": [{"id": m["id"]} for m in hits][: int(q["maxResults"])]}).encode())
+            refs = [{"id": m["id"], "threadId": m.get("threadId")} for m in hits]
+            return Response(200, {}, json.dumps({"messages": refs[: int(q["maxResults"])]}).encode())
         if method == "GET" and path.startswith("/messages/"):
             return Response(200, {}, json.dumps(self.messages[path.split("/")[2]]).encode())
         if method == "POST" and path == "/messages/send":
-            raw = base64.urlsafe_b64decode(json.loads(body)["raw"] + "==")
+            request = json.loads(body)
+            self.sent_bodies.append(request)
+            raw = base64.urlsafe_b64decode(request["raw"] + "==")
             sent = message_from_bytes(raw, policy=policy.default)
             self._n += 1
-            self.messages[f"s{self._n}"] = {"id": f"s{self._n}", "labelIds": ["SENT"], "payload": {"headers": [{"name": "Message-ID", "value": sent["Message-ID"]}]}}
-            return Response(200, {}, b"{}")
+            gid = f"s{self._n}"
+            message_id = f"<CAgmail{self._n}@mail.gmail.com>" if self.replace_ids else sent["Message-ID"]
+            thread = request.get("threadId") or f"T-{gid}"
+            self.messages[gid] = {"id": gid, "threadId": thread, "labelIds": ["SENT"], "payload": {"headers": [{"name": "Message-ID", "value": message_id}]}}
+            return Response(200, {}, json.dumps({"id": gid, "threadId": thread, "labelIds": ["SENT"]}).encode())
         if method == "POST" and path.endswith("/modify"):
             labels = self.messages[path.split("/")[2]]["labelIds"]
             for gone in json.loads(body)["removeLabelIds"]:
@@ -153,3 +164,108 @@ def test_the_adapter_plugs_into_the_reply_poller(ctx):
     sent = [m for m in fake.messages.values() if "SENT" in m["labelIds"]]
     assert len(sent) == 1 and ".confirm." in sent[0]["payload"]["headers"][0]["value"]
     assert fake.messages["g1"]["labelIds"] == ["INBOX"]  # marked read
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+def test_when_gmail_replaces_our_message_id_the_real_one_is_known(gmail):
+    fake, box = gmail
+    fake.replace_ids = True
+    assert box.send(mail()) is True
+    real, thread = box.sent_as("<BM-1.v1@shiur.invalid>")
+    assert real == "<CAgmail1@mail.gmail.com>" and thread == "T-s1"
+    assert box.has("<BM-1.v1@shiur.invalid>") and box.send(mail()) is False  # still sent only once
+    assert ("GET", "https://gmail.googleapis.com/gmail/v1/users/me/messages/s1?format=metadata&metadataHeaders=Message-ID") in fake.calls
+
+
+def test_a_kept_message_id_is_reported_as_is(gmail):
+    fake, box = gmail
+    box.send(mail())
+    assert box.sent_as("<BM-1.v1@shiur.invalid>") == ("<BM-1.v1@shiur.invalid>", "T-s1")
+    fresh = GmailMailbox(StaticToken("TOKEN"), OWNER, transport=fake)  # after a restart: found by search
+    assert fresh.sent_as("<BM-1.v1@shiur.invalid>") == ("<BM-1.v1@shiur.invalid>", "T-s1")
+
+
+def test_a_follow_up_goes_into_the_thread_of_the_mail_it_answers(gmail):
+    fake, box = gmail
+    fake.replace_ids = True
+    box.send(mail())
+    real, thread = box.sent_as("<BM-1.v1@shiur.invalid>")
+    follow = mail("<BM-1.v2@shiur.invalid>")
+    follow["In-Reply-To"] = real
+    box.send(follow)
+    assert "threadId" not in fake.sent_bodies[0] and fake.sent_bodies[1]["threadId"] == thread
+    fake.deliver("<owner-reply@mail>")  # thread T9
+    answer = mail("<BM-1.confirm.1@shiur.invalid>")
+    answer["In-Reply-To"] = box.fetch_new()[0].message_id
+    box.send(answer)
+    assert fake.sent_bodies[2]["threadId"] == "T9"
+
+
+class RefreshingToken(StaticToken):
+    def __init__(self):
+        super().__init__("TOKEN")
+        self.invalidated = 0
+
+    def invalidate(self):
+        self.invalidated += 1
+
+
+def test_a_refused_token_is_dropped_and_the_call_tried_once_more(gmail):
+    fake, _ = gmail
+    token = RefreshingToken()
+    box = GmailMailbox(token, OWNER, transport=fake)
+    refused = Response(401, {}, b"{}")
+    fake.fail_next = [refused]
+    assert box.has("<a@mail>") is False and token.invalidated == 1
+    fake.fail_next = [refused, refused]
+    with pytest.raises(AuthError):
+        box.has("<a@mail>")
+    assert token.invalidated == 2  # only one retry per call
+
+
+@pytest.mark.parametrize("status,reason,kind", [
+    (403, "rateLimitExceeded", RetryableError), (403, "userRateLimitExceeded", RetryableError),
+    (403, "dailyLimitExceeded", QuotaExceeded), (403, "insufficientPermissions", PermanentError),
+])
+def test_gmail_limit_reasons_are_retried_not_halted(gmail, status, reason, kind):
+    fake, box = gmail
+    fake.fail_next = Response(status, {}, json.dumps({"error": {"message": "m", "errors": [{"reason": reason}]}}).encode())
+    with pytest.raises(kind) as caught:
+        box.has("<a@mail>")
+    assert type(caught.value) is kind
+
+
+def _single_part_message(fake, gid, part):
+    """A message whose payload is `part` (its own headers, such as Content-Type, come after ours)."""
+    fake.messages[gid] = {"id": gid, "threadId": "T1", "labelIds": ["INBOX", "UNREAD"], "payload": {**part, "headers": [
+        {"name": "From", "value": OWNER}, {"name": "Subject", "value": "Re: x"},
+        {"name": "Message-ID", "value": f"<{gid}@mail>"}, *part.get("headers", [])]}}
+
+
+def test_a_reply_body_is_decoded_with_its_own_charset(gmail):
+    fake, box = gmail
+    data = base64.urlsafe_b64encode("שלום, כותרת 1".encode("iso-8859-8")).decode()
+    _single_part_message(fake, "g1", {"mimeType": "text/plain", "body": {"data": data},
+                                      "headers": [{"name": "Content-Type", "value": 'text/plain; charset="ISO-8859-8"'}]})
+    (env,) = box.fetch_new()
+    assert env.body == "שלום, כותרת 1"
+
+
+def test_an_html_only_reply_is_turned_into_text(gmail):
+    fake, box = gmail
+    page = "<html><style>p{}</style><body><div dir='rtl'>כותרת 1<br>תפרסם &amp; תודה</div></body></html>"
+    _single_part_message(fake, "g1", {"mimeType": "multipart/alternative", "parts": [
+        {"mimeType": "text/html", "body": {"data": b64(page)}}]})
+    (env,) = box.fetch_new()
+    assert env.body == "כותרת 1\nתפרסם & תודה"
+
+
+def test_encoded_subject_and_sender_are_decoded(gmail):
+    fake, box = gmail
+    subject = "=?utf-8?b?" + base64.b64encode("Re: [BM-2026-0001] לאישור".encode()).decode() + "?="
+    sender = "=?utf-8?b?" + base64.b64encode("הרב כהן".encode()).decode() + f"?= <{OWNER}>"
+    fake.deliver("<a@mail>", sender=sender, subject=subject)
+    (env,) = box.fetch_new()
+    assert env.subject == "Re: [BM-2026-0001] לאישור" and env.sender == f"הרב כהן <{OWNER}>"

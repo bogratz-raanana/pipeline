@@ -206,3 +206,8 @@ def test_style_guide_tool_writes_the_file(tmp_path):
     src.write_text("﻿כותרת אחת\nכותרת שתיים\n", encoding="utf-8")
     assert tool.main([str(src), "-o", str(tmp_path / "out.md")]) == 0
     assert "כותרת אחת" in (tmp_path / "out.md").read_text(encoding="utf-8")
+
+
+def test_a_chapter_less_than_ten_seconds_before_the_end_is_dropped():
+    raw = [{"raw_start_s": t, "title": f"פרק {t}"} for t in (100, 700, 1500, 3595)]
+    assert [c.start for c in build_chapters(raw, 0.0, 0.0, 3600.0, 3600.0)] == [0.0, 700.0, 1500.0]

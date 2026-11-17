@@ -256,8 +256,18 @@ def step_ready_for_review(ctx: Context, lesson: Lesson) -> StepResult:
     )
     return StepResult(
         State.AWAITING_REPLY,
-        data_updates={"sent_message_ids": [message_id], "subject_title": meta["titles"][0]},
+        data_updates={**_sent_updates(ctx, [], message_id), "subject_title": meta["titles"][0]},
     )
+
+
+def _sent_updates(ctx: Context, sent: list[str], message_id: str) -> dict:
+    """`sent_message_ids` (and the mail thread) after sending `message_id`. If Gmail gave the mail
+    another Message-ID, that one is added after ours: a reply names it in In-Reply-To."""
+    real, thread_id = ctx.mailbox.sent_as(message_id)
+    updates: dict = {"sent_message_ids": [*sent, message_id, *([real] if real != message_id else [])]}
+    if thread_id:
+        updates["thread_id"] = thread_id
+    return updates
 
 
 # Items the AI can do again from the transcript; a rejected thumbnail goes back to the thumbnail
@@ -393,7 +403,7 @@ def _revision_email(
     return StepResult(
         State.AWAITING_REPLY, artifacts,
         data_updates={
-            "revision": version, "sent_message_ids": [*sent, message_id], "revise": {},
+            "revision": version, **_sent_updates(ctx, sent, message_id), "revise": {},
             "publish_held": None, "offered": offered, **extra,
         },
     )

@@ -84,6 +84,11 @@ class Mailbox(Protocol):
 
     def has(self, message_id: str) -> bool: ...
 
+    def sent_as(self, message_id: str) -> tuple[str, str | None]:
+        """For a message we sent: the Message-ID its recipient sees (Gmail may replace ours) and
+        the mail thread id, if the mailbox has threads."""
+        ...
+
     def fetch_new(self) -> list["Envelope"]:
         """Incoming mail not yet marked as read. Duplicates are harmless: the database refuses to
         process one Message-ID twice."""

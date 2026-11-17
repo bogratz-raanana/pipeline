@@ -97,3 +97,26 @@ def test_a_rejected_recording_stops_at_the_filter_and_is_moved_aside(rig):
     assert lesson.state == State.REJECTED
     assert (ctx.cfg.rejected_dir / lesson.code / "a.MOV").is_file()
     assert not (ctx.cfg.work_dir / lesson.code / "raw" / "a.MOV").exists()
+
+
+def test_the_message_id_gmail_really_used_is_recorded_so_a_reply_to_it_is_ours(rig):
+    from shiur.approval.policy import Envelope, PolicyConfig, pre_checks
+    from shiur.approval.handler import view_of
+    from shiur.fakes.mailbox import FakeMailbox
+
+    class RenamingMailbox(FakeMailbox):  # Gmail giving our mail its own Message-ID, in thread T-7
+        def sent_as(self, message_id):
+            return "<CAreal@mail.gmail.com>", "T-7"
+
+    ctx = rig
+    ctx.mailbox = RenamingMailbox(ctx.mailbox.outbox)
+    discover(ctx.db, ctx.device, ctx.clock, stable_seconds=0, recheck_seconds=0, sleep=lambda s: None)
+    Orchestrator(ctx, build_real_steps(), ctx.cfg.retry).run_until_idle()
+    lesson = ctx.db.list_lessons()[0]
+    ours, real = lesson.data["sent_message_ids"]
+    assert ctx.mailbox.has(ours) and real == "<CAreal@mail.gmail.com>" and lesson.data["thread_id"] == "T-7"
+    cfg = PolicyConfig(frozenset({"owner@example.org"}), require_dmarc=False)
+    reply = Envelope("<r@mail>", "owner@example.org", f"Re: [{lesson.code}]", "Title 1", real, "T-7")
+    assert pre_checks(reply, view_of(lesson), cfg) is None
+    other_thread = Envelope("<r@mail>", "owner@example.org", f"Re: [{lesson.code}]", "Title 1", real, "T-8")
+    assert pre_checks(other_thread, view_of(lesson), cfg).reasons == ("not_our_thread",)
