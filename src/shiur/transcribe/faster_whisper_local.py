@@ -1,6 +1,7 @@
 """Hebrew speech to text with faster-whisper, on the CPU, with word timestamps.
 
 Output JSON: {"language","duration","segments":[{"start","end","text","words":[{"start","end","word"}]}]}
+(a transcript of only the start and the end also has "windows": [[start, end], ...], the parts covered)
 """
 
 from __future__ import annotations
@@ -98,18 +99,37 @@ class FasterWhisperTranscriber:
         return Transcript("he", result["duration"], tuple(out))
 
 
+def edge_windows(duration_s: float, head_minutes: float, tail_minutes: float) -> list[tuple[float, float]] | None:
+    """The two parts the trim planner reads (start, end on the raw timeline), or None when they touch
+    or overlap, so transcribing the whole recording costs no more."""
+    head_end, tail_start = head_minutes * 60, duration_s - tail_minutes * 60
+    if head_end <= 0 or tail_start <= head_end:
+        return None
+    return [(0.0, head_end), (tail_start, duration_s)]
+
+
+def _shifted(segments: list, by: float) -> list:
+    return [
+        {**s, "start": float(s["start"]) + by, "end": float(s["end"]) + by,
+         "words": [{**w, "start": float(w["start"]) + by, "end": float(w["end"]) + by} for w in s["words"]]}
+        for s in segments
+    ]
+
+
 def step_accepted(ctx, lesson):
-    """The real ACCEPTED step: transcribe the lesson's main (longest) recording in full. The WAV is
-    temporary and deleted afterwards; `transcript.json` is the artifact, on the raw timeline."""
+    """The real ACCEPTED step: transcribe the lesson's main (longest) recording, in full or (choice
+    "edges") only its first and last minutes. The WAVs are temporary and deleted afterwards;
+    `transcript.json` is the artifact, on the raw timeline, with the full duration either way."""
     from ..models import ArtifactSpec, State, StepResult
     from . import audio
 
     import time
 
-    from .choice import SKIP, effective_choice, record_ratio
+    from .choice import EDGES, FULL, SKIP, effective_choice, record_ratio
 
     # Not asked yet (no gate in use) counts as "transcribe", which is how the pipeline always worked.
-    if effective_choice(lesson, ctx.cfg.transcribe) == SKIP:
+    choice = effective_choice(lesson, ctx.cfg.transcribe)
+    if choice == SKIP:
         return StepResult(State.TRANSCRIBED, data_updates={"transcribe": SKIP})
     if ctx.transcriber is None:
         raise PermanentError("no transcriber configured")
@@ -117,14 +137,38 @@ def step_accepted(ctx, lesson):
     if not rows or not profiles:
         raise PermanentError(f"{lesson.code}: no probed recording to transcribe")
     main = max(range(len(profiles)), key=lambda i: profiles[i].duration)
+    duration = profiles[main].duration
     work = ctx.cfg.work_dir / lesson.code
     video = work / "raw" / Path(rows[main]["phone_path"]).name
     out = work / "transcript.json"
+    windows = edge_windows(duration, ctx.cfg.trim.head_minutes, ctx.cfg.trim.tail_minutes) if choice == EDGES else None
     if load_valid(out) is None:
-        started = time.monotonic()
-        wav = audio.extract(video, work / "audio.wav")
-        ctx.transcriber.transcribe(wav, out)
-        wav.unlink(missing_ok=True)
+        started, audio_s = time.monotonic(), 0.0
+        if windows is None:
+            wav = audio.extract(video, work / "audio.wav")
+            ctx.transcriber.transcribe(wav, out)
+            wav.unlink(missing_ok=True)
+            audio_s = duration
+        else:
+            # Each part in its own file, so a crash between them keeps the finished one.
+            parts = []
+            for i, (start, end) in enumerate(windows):
+                part = work / f"transcript.edge{i}.json"
+                if load_valid(part) is None:
+                    last = i == len(windows) - 1  # the last part runs to the real end of the file
+                    wav = audio.extract(video, work / f"audio.edge{i}.wav", start, None if last else end)
+                    ctx.transcriber.transcribe(wav, part)
+                    wav.unlink(missing_ok=True)
+                    audio_s += end - start
+                parts.append((start, load_valid(part)))
+            segments = [s for start, t in parts for s in _shifted(list(t.segments), start)]
+            merged = {"language": "he", "duration": float(duration), "segments": segments,
+                      "windows": [list(w) for w in windows]}
+            atomic_write_text(out, json.dumps(merged, ensure_ascii=False))
+            for i in range(len(windows)):
+                (work / f"transcript.edge{i}.json").unlink(missing_ok=True)
         faults.crash_point("after_effect")
-        record_ratio(ctx.db, time.monotonic() - started, profiles[main].duration)  # learn this PC's speed
-    return StepResult(State.TRANSCRIBED, [ArtifactSpec("transcript", out)], data_updates={"transcribe": "full"})
+        record_ratio(ctx.db, time.monotonic() - started, audio_s)  # learn this PC's speed
+    # Edges of a recording too short to have two separate parts were transcribed whole: a full transcript.
+    done = EDGES if windows is not None else FULL
+    return StepResult(State.TRANSCRIBED, [ArtifactSpec("transcript", out)], data_updates={"transcribe": done})

@@ -2,14 +2,17 @@
 
 Transcribing a whole lesson is the slowest step (about three quarters of the video's length on the
 laptop). Skipping it means: no automatic trim, no AI titles, chapters or Shorts; the approval
-email then asks the owner to write the title. The short sample the filter reads (about two
-minutes of audio) is transcribed either way, because it is how a non-lesson is recognised.
+email then asks the owner to write the title. "Edges" is in between: only the first
+`[trim] head_minutes` and the last `tail_minutes` are transcribed (all the trim planner reads), so
+the talk before and after the lesson is still cut, but there are no AI titles, chapters or Shorts.
+The short sample the filter reads (about two minutes of audio) is transcribed either way, because
+it is how a non-lesson is recognised.
 
 `mode` in `[transcribe]`:
   "popup" (default)  a window opens each time new videos arrive; nothing ticked, no answer or a
                      closed window all mean No (see `ingest.watcher`);
   "wait"             each accepted lesson waits until `shiur choose` answers (gate + toast);
-  "always" / "never" no question.
+  "always" / "never" / "edges"  no question: full / skip / only the start and the end.
 """
 
 from __future__ import annotations
@@ -23,17 +26,29 @@ from ..db import Database
 from ..models import Lesson, State
 
 log = logging.getLogger("shiur")
-FULL, SKIP = "full", "skip"
+FULL, SKIP, EDGES = "full", "skip", "edges"
+CHOICES = (FULL, SKIP, EDGES)
 RATIO_KEY = "transcribe_ratio"
 
 
 def effective_choice(lesson: Lesson, cfg: TranscribeConfig) -> str | None:
-    """"full", "skip", or None while the owner has not answered (only in "ask" mode)."""
+    """"full", "skip", "edges", or None while the owner has not answered (only in "wait" mode)."""
     chosen = lesson.data.get("transcribe")
-    if chosen in (FULL, SKIP):
+    if chosen in CHOICES:
         return chosen
     # popup: the window had its chance, and no answer is No. wait: the owner has not answered yet.
-    return {"always": FULL, "never": SKIP, "popup": SKIP}.get(cfg.mode)
+    return {"always": FULL, "never": SKIP, "popup": SKIP, "edges": EDGES}.get(cfg.mode)
+
+
+def can_plan_trim(lesson: Lesson) -> bool:
+    """The start and the end of the lesson were transcribed (full or edges), so a cut can be planned.
+    A lesson from before the choice existed (no value) was transcribed in full."""
+    return lesson.data.get("transcribe") != SKIP
+
+
+def has_full_transcript(lesson: Lesson) -> bool:
+    """The whole lesson was transcribed, so the AI can write titles, chapters and Shorts."""
+    return lesson.data.get("transcribe") not in (SKIP, EDGES)
 
 
 def ratio(db: Database, cfg: TranscribeConfig) -> float:
@@ -88,8 +103,8 @@ def pending(db: Database, cfg: Config) -> list[Pending]:
 
 
 def set_choice(db: Database, code: str, choice: str) -> None:
-    if choice not in (FULL, SKIP):
-        raise ValueError("choice must be 'full' or 'skip'")
+    if choice not in CHOICES:
+        raise ValueError("choice must be 'full', 'skip' or 'edges'")
     db.set_lesson_data(code, {"transcribe": choice}, expected=State.ACCEPTED)
 
 

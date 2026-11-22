@@ -27,6 +27,12 @@ class DeviceGone(RetryableError):
         return max(0, min(99, int(100 * self.done / self.total)))  # never "100%" for an unfinished copy
 
 
+class NetworkDown(RetryableError):
+    """No connection at all (no DNS, refused, timed out): the PC is offline, not the service broken.
+    Like DeviceGone it is waited out without using up the lesson's attempts, so a night without
+    network never halts anything. An HTTP answer (5xx, 429) is NOT this: the server is reachable."""
+
+
 class PermanentError(ShiurError):
     """Retrying cannot help. The lesson is halted and shown as needing attention."""
 

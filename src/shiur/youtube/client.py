@@ -176,7 +176,12 @@ class YouTubeClient:
         return self._uploads_playlist
 
     def find_by_code(self, lesson_code: str) -> str | None:
-        """An earlier upload of this lesson. Its private working title starts with [CODE]."""
+        """An earlier upload of this lesson. Its private working title starts with [CODE].
+
+        YouTube lists a video as soon as an upload starts, so a stored upload session means the file may
+        be only partly there: then nothing counts as finished, and `upload_private` resumes the session."""
+        if self.sessions.get(lesson_code):
+            return None
         playlist, token = self._uploads_playlist_id(), None
         for _page in range(10):  # up to 500 recent uploads
             params = {"part": "snippet", "playlistId": playlist, "maxResults": "50"}

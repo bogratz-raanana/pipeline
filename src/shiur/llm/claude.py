@@ -19,7 +19,7 @@ import json
 import re
 from typing import Any
 
-from shiur.errors import AuthError, PermanentError, RetryableError
+from shiur.errors import AuthError, NetworkDown, PermanentError, RetryableError
 
 DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_MAX_TOKENS = 16000
@@ -102,5 +102,7 @@ def _translate(exc: Exception) -> Exception:
         return AuthError(f"AI authorization failed: {exc}")
     if status in (400, 404, 413, 422) or name in ("BadRequestError", "NotFoundError"):
         return PermanentError(f"the AI request was rejected: {exc}")
-    # 408, 409, 429, 5xx, 529 (overloaded), timeouts and connection errors may pass
+    if name in ("APIConnectionError", "APITimeoutError"):  # no answer at all: the PC is offline
+        return NetworkDown(f"the AI cannot be reached (network problem): {exc}")
+    # 408, 409, 429, 5xx, 529 (overloaded) may pass
     return RetryableError(f"the AI is not available right now: {exc}")

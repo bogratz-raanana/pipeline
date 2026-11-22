@@ -111,6 +111,15 @@ def test_an_upload_that_finished_but_whose_answer_was_lost_is_adopted_not_repeat
     assert video_id == "vid1" and len(server.videos) == 1 and len(initiations(server)) == 1
 
 
+def test_a_video_listed_while_its_upload_session_is_open_is_not_taken_as_finished(client, server, video_file):
+    # YouTube lists a video as soon as the upload starts: with a stored session the file may be partial.
+    server.add_video(f"[{CODE}] working title")
+    client.sessions.set(CODE, "https://upload.example/session/1")
+    assert client.find_by_code(CODE) is None
+    client.sessions.clear(CODE)
+    assert client.find_by_code(CODE) is not None
+
+
 def test_an_expired_session_adopts_an_earlier_upload_of_the_same_lesson(client, server, video_file):
     existing = server.add_video(f"[{CODE}] working title")
     client.sessions.set(CODE, "https://upload.example/session/gone")

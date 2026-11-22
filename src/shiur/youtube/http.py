@@ -9,7 +9,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol
 
-from ..errors import RetryableError
+from ..errors import NetworkDown
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class Transport(Protocol):
     def request(
         self, method: str, url: str, headers: Mapping[str, str], body: bytes | None, timeout: float = 60.0
     ) -> Response:
-        """Return the response whatever its status. Raise RetryableError only for network failure."""
+        """Return the response whatever its status. Raise NetworkDown only for network failure."""
         ...
 
 
@@ -51,4 +51,5 @@ class UrllibTransport:
         except urllib.error.HTTPError as err:  # an HTTP answer, including 308 and 4xx/5xx
             return Response(err.code, {k.lower(): v for k, v in err.headers.items()}, err.read())
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
-            raise RetryableError(f"network problem: {exc}") from exc
+            # no answer at all (DNS, refused, timeout): the outage is waited out, see NetworkDown
+            raise NetworkDown(f"network problem: {exc}") from exc

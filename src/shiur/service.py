@@ -18,6 +18,7 @@ from typing import Callable, Mapping
 
 from .config import Config
 from .context import Context, build_fake_context
+from .errors import NetworkDown
 from .locking import InstanceLock
 from .logging_setup import setup_logging
 from .models import State
@@ -42,13 +43,21 @@ def _disk_toast(level: DiskLevel, free_bytes: int) -> None:
         toast("שיעורים: העיבוד נעצר", f"נותרו {gb:.1f} ג״ב בלבד. פנו מקום והעיבוד יימשך מעצמו.")
 
 
-def _run_hooks(hooks) -> None:
-    """Each hook on its own: one that keeps failing must not keep the others from running."""
+def _run_hooks(hooks, offline: set | None = None) -> None:
+    """Each hook on its own: one that keeps failing must not keep the others from running.
+    `offline` holds the hooks already reported as waiting for the network (one line per outage)."""
+    offline = set() if offline is None else offline
     for hook in hooks:
         try:
             hook()
+        except NetworkDown as exc:  # the PC is offline: not a bug, no traceback every cycle
+            if hook not in offline:
+                log.warning("a service hook is waiting for the network: %r: %s", hook, exc)
+            offline.add(hook)
         except Exception:  # noqa: BLE001
             log.exception("a service hook failed: %r", hook)
+        else:
+            offline.discard(hook)
 
 
 def _reply_poller(cfg: Config, ctx: Context, quiet: Callable[[], bool]):
@@ -101,13 +110,14 @@ def run_service(
                 free_bytes=lambda: shutil.disk_usage(cfg.data_dir).free,
             )
             cycle_hooks = [h for h in (watcher.tick if watcher else None, replies, digest) if h is not None]
+            offline_hooks: set = set()
             awake = KeepAwake()
             orchestrator = Orchestrator(ctx, build_steps(), cfg.retry, gates=gates, on_wait=cut_notice)
             log.info("service started, data folder %s", cfg.data_dir)
             try:
                 orchestrator.run_forever(
                     stop, poll_seconds=poll_seconds, on_busy=awake.set,
-                    before_cycle=(lambda: _run_hooks(cycle_hooks)) if cycle_hooks else None,
+                    before_cycle=(lambda: _run_hooks(cycle_hooks, offline_hooks)) if cycle_hooks else None,
                 )
             finally:
                 awake.set(False)

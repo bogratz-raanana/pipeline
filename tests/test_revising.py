@@ -135,6 +135,22 @@ def test_without_a_transcript_the_ai_is_not_asked_and_the_owner_is_told(rig):  #
     assert "אין תמלול" in body
 
 
+def test_with_only_the_edges_a_cut_can_be_redone_but_the_titles_cannot(rig):  # noqa: F811
+    ctx = rig
+    orchestrator, lesson = to_review(ctx, mode="edges")
+    assert lesson.data["transcribe"] == "edges"
+    old_video = lesson.youtube_video_id
+    reject(ctx, lesson, {"trim": "חתכת יותר מדי", "title": "לא טוב"})
+    orchestrator.run_until_idle()
+    lesson = ctx.db.get_lesson(lesson.id)
+    assert (lesson.state, lesson.status) == (State.AWAITING_REPLY, "active")
+    assert lesson.youtube_video_id != old_video  # the trim was planned again from the start and the end
+    assert any("rejected the earlier cut" in p for p in ctx.llm.prompts)
+    assert not any("prepare the YouTube details" in p for p in ctx.llm.prompts)  # never: no full transcript
+    body = email(ctx, lesson.data["sent_message_ids"][-1]).get_body(preferencelist=("plain",)).get_content()
+    assert "תומללו רק ההתחלה והסוף" in body and "אין תמלול לשיעור" not in body
+
+
 def test_running_the_step_again_reuses_the_stored_version(rig):  # noqa: F811
     from shiur.steps.real_steps import step_revising
 

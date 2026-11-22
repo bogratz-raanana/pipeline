@@ -375,9 +375,10 @@ class Database:
                 },
             )
 
-    def record_wait(self, lesson_id: int, expected: State, message: str, delay_s: float) -> str:
-        """Note that the lesson is waiting for something (an unplugged phone) and look again after
-        `delay_s`. Unlike a failure this does not count as an attempt."""
+    def record_wait(self, lesson_id: int, expected: State, message: str, delay_s: float, *, event: bool = True) -> str:
+        """Note that the lesson is waiting for something (an unplugged phone, the network) and look
+        again after `delay_s`. Unlike a failure this does not count as an attempt. `event=False`
+        for a repeat of the same wait, so a long outage does not fill the history."""
         with self.tx():
             row = self.conn.execute("SELECT * FROM lessons WHERE id=?", (lesson_id,)).fetchone()
             if row["state"] != expected.value or row["status"] != "active":
@@ -387,7 +388,8 @@ class Database:
                 "UPDATE lessons SET next_retry_at=?, last_error=?, updated_at=? WHERE id=?",
                 (now + delay_s, message, now, lesson_id),
             )
-            self._event(lesson_id, "waiting", {"state": expected.value, "reason": message})
+            if event:
+                self._event(lesson_id, "waiting", {"state": expected.value, "reason": message})
             return "waiting"
 
     def record_failure(

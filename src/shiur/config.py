@@ -53,6 +53,7 @@ class TranscribeConfig:
     # "popup" (default): a window asks the moment the phone connects; the answer covers every video of
     # that connection; no answer means No.
     # "wait": lessons wait until you run `shiur choose`. "always" / "never": no question.
+    # "edges": no question; only the start and the end are transcribed (enough to cut them, no AI titles).
     mode: str = "popup"
     popup_timeout_s: float = 120.0  # no answer in this time counts as No
     connect_check_s: float = 3.0  # how often the service checks whether the phone is connected
@@ -154,7 +155,7 @@ class Config:
         return self.data_dir / "fake"
 
 
-TRANSCRIBE_MODES = ("popup", "wait", "always", "never")
+TRANSCRIBE_MODES = ("popup", "wait", "always", "never", "edges")
 
 
 def _transcribe_mode(value: object) -> str:

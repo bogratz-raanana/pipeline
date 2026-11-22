@@ -34,6 +34,7 @@ from ..metadata.generate import Metadata, generate_metadata
 from ..models import ArtifactSpec, Lesson, State, StepResult
 from ..thumbnail.contract import ThumbnailError, ThumbnailRequest
 from ..thumbnail.placeholder import PlaceholderThumbnailProvider
+from ..transcribe.choice import can_plan_trim, has_full_transcript
 from ..transcribe.faster_whisper_local import load_valid, step_accepted
 from . import fake_steps
 
@@ -56,7 +57,7 @@ def step_transcribed(ctx: Context, lesson: Lesson) -> StepResult:
     work = _work(ctx, lesson)
     _, profile = _main(ctx, lesson)
     retrim = lesson.data.get("retrim")  # set when the owner rejected the cut: plan it again
-    if lesson.data.get("transcribe") == "skip":  # no transcript: nothing to base a cut on
+    if not can_plan_trim(lesson):  # no transcript: nothing to base a cut on
         plan = TrimPlan(0.0, profile.duration, False, False, ("not_transcribed",))
     else:
         if ctx.llm is None:
@@ -123,14 +124,14 @@ def step_uploaded_private(ctx: Context, lesson: Lesson) -> StepResult:
     the lesson so the reply can later be checked against it."""
     work = _work(ctx, lesson)
     trim = lesson.data["trim"]
-    skipped = lesson.data.get("transcribe") == "skip"
+    skipped = not has_full_transcript(lesson)
     if lesson.data.get("retrim"):
         return _uploaded_again(ctx, lesson)
-    if skipped:  # no transcript, so nothing for the AI to read: the owner writes the title in the reply
+    if skipped:  # no full transcript, so nothing for the AI to read: the owner writes the title in the reply
         meta = Metadata(
             None, None, None, None,
             (f"שיעור חדש {lesson.code}", f"שיעור חדש {lesson.code} (ב)", f"שיעור חדש {lesson.code} (ג)"),
-            "", (), (), ("not_transcribed",),
+            "", (), (), ("edges_only" if can_plan_trim(lesson) else "not_transcribed",),
         )
     else:
         if ctx.llm is None or ctx.catalog is None:
@@ -182,7 +183,7 @@ def _uploaded_again(ctx: Context, lesson: Lesson) -> StepResult:
     chapters and the Shorts are tied to the times in the video, so they are made again for the new cut."""
     work = _work(ctx, lesson)
     old = _read_json(work / "metadata.json")
-    if lesson.data.get("transcribe") != "skip":
+    if has_full_transcript(lesson):
         if ctx.llm is None or ctx.catalog is None:
             raise PermanentError("metadata needs an LLM and a catalog")
         transcript = load_valid(work / "transcript.json")
@@ -288,7 +289,7 @@ def step_revising(ctx: Context, lesson: Lesson) -> StepResult:
     version = int(lesson.data.get("revision", 1)) + 1
     notes: list[str] = []  # for this email only
     if "trim" in revise:
-        if lesson.data.get("transcribe") == "skip":  # no transcript: nothing to base a new cut on
+        if not can_plan_trim(lesson):  # no transcript: nothing to base a new cut on
             notes.append("retrim_needs_transcript")
         else:  # YouTube cannot replace the file: plan, render and upload again as a new video
             others = {k: v for k, v in revise.items() if k != "trim"}
@@ -303,7 +304,7 @@ def _revision_email(
 ) -> StepResult:
     """Make the new version of the rejected items and send the next email (see step_revising)."""
     work = _work(ctx, lesson)
-    skipped = lesson.data.get("transcribe") == "skip"
+    skipped = not has_full_transcript(lesson)
     old = _read_json(work / "metadata.json")
 
     versioned = work / f"metadata.v{version}.json"
@@ -313,7 +314,8 @@ def _revision_email(
         merged = dict(old)
         wanted = [i for i in _AI_ITEMS if i in revise]
         if wanted and skipped:
-            notes.append("revise_needs_transcript")  # nothing to read, so nothing for the AI to redo
+            # nothing to read, so nothing for the AI to redo
+            notes.append("revise_needs_full_transcript" if can_plan_trim(lesson) else "revise_needs_transcript")
         elif wanted:
             if ctx.llm is None or ctx.catalog is None:
                 raise PermanentError("revising needs an LLM and a catalog")

@@ -16,13 +16,21 @@ from typing import Callable, Mapping, Protocol, Sequence
 from . import faults
 from .config import RetryConfig
 from .context import Context
-from .errors import DeviceGone, InvalidTransition, PermanentError, QuotaExceeded, StateConflict
+from .errors import DeviceGone, InvalidTransition, NetworkDown, PermanentError, QuotaExceeded, StateConflict
 from .guard import enforce_privacy
 from .models import Lesson, State, StepResult
 
 log = logging.getLogger("shiur")
 
 Step = Callable[[Context, Lesson], StepResult]
+
+# While the PC is offline a lesson looks again after 30 s, then 60, 120, 240, then every 5 minutes.
+NETWORK_FIRST_WAIT_S = 30.0
+NETWORK_MAX_WAIT_S = 300.0
+
+
+def network_wait(waits_so_far: int) -> float:
+    return min(NETWORK_MAX_WAIT_S, NETWORK_FIRST_WAIT_S * 2 ** min(waits_so_far, 10))
 
 
 class StateGate(Protocol):
@@ -45,6 +53,8 @@ class Orchestrator:
         self.gates = tuple(gates)
         self.steps = dict(steps)
         self.retry = retry
+        self._offline: dict[int, int] = {}  # lesson id -> network waits in a row (see NetworkDown)
+        self._guard_offline = False
 
     def _runnable(self) -> list[Lesson]:
         db = self.ctx.db
@@ -72,6 +82,7 @@ class Orchestrator:
         step = self.steps[lesson.state]
         faults.set_current(lesson.state.value)
         faults.crash_point("before_step")
+        offline = False
         try:
             result = step(self.ctx, lesson)
         except PermanentError as exc:
@@ -88,6 +99,13 @@ class Orchestrator:
                     self.on_wait(lesson, exc)
                 except Exception:  # noqa: BLE001 - a notice must never break the pipeline
                     log.exception("on_wait failed")
+        except NetworkDown as exc:  # the PC is offline: wait it out without using up attempts
+            offline = True
+            waits = self._offline.get(lesson.id, 0)
+            self._offline[lesson.id] = waits + 1
+            if waits == 0:  # once per outage: no log line and no event for every look
+                log.warning("%s: no network, waiting for it to come back: %s", lesson.code, exc)
+            db.record_wait(lesson.id, lesson.state, str(exc), network_wait(waits), event=waits == 0)
         except Exception as exc:  # noqa: BLE001 - any unexpected error is treated as retryable
             log.exception("step %s failed for %s", lesson.state.value, lesson.code)
             self._failed(lesson, f"{type(exc).__name__}: {exc}", retryable=True)
@@ -108,6 +126,8 @@ class Orchestrator:
             faults.crash_point("after_commit")
         finally:
             faults.set_current(None)
+            if not offline:
+                self._offline.pop(lesson.id, None)  # the outage (if any) is over for this lesson
         return True
 
     def run_until_idle(self, max_steps: int = 100_000) -> int:
@@ -120,10 +140,17 @@ class Orchestrator:
     def run_guard(self) -> list[str]:
         """Repair any video that is public without being published. See `shiur.guard`."""
         try:
-            return enforce_privacy(self.ctx)
+            fixed = enforce_privacy(self.ctx)
+        except NetworkDown as exc:  # offline: one line per outage, not a traceback every minute
+            if not self._guard_offline:
+                log.warning("privacy guard: no network, will try again: %s", exc)
+            self._guard_offline = True
+            return []
         except Exception:  # noqa: BLE001 - the guard must never take the pipeline down
             log.exception("privacy guard failed; will try again")
             return []
+        self._guard_offline = False
+        return fixed
 
     def run_forever(
         self,

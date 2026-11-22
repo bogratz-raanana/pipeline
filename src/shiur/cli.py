@@ -86,7 +86,7 @@ def cmd_transcribe(cfg: Config, args: argparse.Namespace) -> int:
 
 def cmd_choose(cfg: Config, args: argparse.Namespace) -> int:
     """Answer, for each waiting video, whether to transcribe it (and see how long that takes)."""
-    from .transcribe.choice import FULL, SKIP, describe, pending, ratio, set_choice
+    from .transcribe.choice import EDGES, FULL, SKIP, describe, pending, ratio, set_choice
 
     db = _open_db(cfg)
     waiting = pending(db, cfg)
@@ -96,21 +96,24 @@ def cmd_choose(cfg: Config, args: argparse.Namespace) -> int:
     r = ratio(db, cfg.transcribe)
     print(f"Transcribing takes about {r:.2f} x the video's length on this PC "
           f"(a 30-minute video: {describe(30 * 60 * r)}).")
-    print("Skipping it: no automatic trim, titles, chapters or Shorts; you write the title in your reply.\n")
+    print("Skipping it: no automatic trim, titles, chapters or Shorts; you write the title in your reply.")
+    print("Edges (e): only the start and the end are transcribed, enough to cut them; you write the title.\n")
     forced = FULL if args.all_yes else SKIP if args.all_no else None
     for item in waiting:
         line = f"{item.code}: {item.duration_s / 60:.0f} min video, transcribing takes {describe(item.estimate_s)}"
         choice = forced
         if choice is None and not args.list:
-            answer = input(f"{line}. Transcribe? [y/n] ").strip().lower()
-            choice = FULL if answer in ("y", "yes") else SKIP if answer in ("n", "no") else None
+            answer = input(f"{line}. Transcribe? [y/n/e] ").strip().lower()
+            choice = {"y": FULL, "yes": FULL, "n": SKIP, "no": SKIP, "e": EDGES, "edges": EDGES}.get(answer)
         else:
             print(line)
         if choice is not None:
             set_choice(db, item.code, choice)
-            print(f"  -> {item.code}: {'will be transcribed' if choice == FULL else 'will NOT be transcribed'}")
+            said = {FULL: "will be transcribed", SKIP: "will NOT be transcribed",
+                    EDGES: "only the start and the end will be transcribed"}[choice]
+            print(f"  -> {item.code}: {said}")
         elif not args.list:
-            print("  -> left waiting (answer y or n)")
+            print("  -> left waiting (answer y, n or e)")
     return 0
 
 

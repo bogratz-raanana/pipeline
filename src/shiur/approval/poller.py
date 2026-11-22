@@ -17,7 +17,7 @@ from typing import Callable
 
 from .. import faults
 from ..context import Context
-from ..errors import RetryableError
+from ..errors import NetworkDown, RetryableError
 from ..mail.compose import Addresses, compose_clarification, compose_confirmation
 from .apply import ApplyResult, result_from_json
 from .handler import find_lesson_code, process_reply
@@ -45,6 +45,7 @@ class ReplyPoller:
         self.quiet = quiet  # Shabbat and Yom Tov: no emails go out, so replies wait unread in the mailbox
         self._last: float | None = None
         self._failed: dict[str, int] = {}  # message id -> failures; after MAX_FAILURES it is left alone
+        self._offline = False  # the network is down and that was already logged
 
     def __call__(self) -> None:
         if self.quiet is not None and self.quiet():
@@ -55,10 +56,22 @@ class ReplyPoller:
         self._last = now
         self.poll()
 
+    def _offline_now(self, exc: NetworkDown) -> int:
+        """The PC is offline: one warning per outage (the next round simply tries again)."""
+        if not self._offline:
+            log.warning("replies are not read until the network is back: %s", exc)
+        self._offline = True
+        return 0
+
     def poll(self) -> int:
         """Handle every new email once. Returns how many were handled."""
         handled = 0
-        for env in self.ctx.mailbox.fetch_new():
+        try:
+            new = self.ctx.mailbox.fetch_new()
+        except NetworkDown as exc:
+            return self._offline_now(exc)
+        self._offline = False
+        for env in new:
             if self._failed.get(env.message_id, 0) >= MAX_FAILURES:
                 continue  # it keeps failing: no more AI calls for it
             try:
@@ -68,6 +81,9 @@ class ReplyPoller:
                 faults.crash_point("after_apply")  # recorded, nothing sent yet
                 self._answer(env, result)
                 faults.crash_point("after_send")  # sent, not yet marked read
+            except NetworkDown as exc:  # went offline meanwhile: leave it unread, try later
+                self._offline_now(exc)
+                break
             except RetryableError as exc:  # AI or mail service unavailable: leave it unread, try later
                 log.warning("reply %s not handled yet: %s", env.message_id, exc)
                 break
