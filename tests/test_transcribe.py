@@ -176,7 +176,7 @@ def test_cli_transcribe_prints_the_path(tmp_path, fake_ffmpeg, monkeypatch, caps
     monkeypatch.setattr(fw, "_default_model_factory", lambda cfg: StubModel())
     video = tmp_path / "s.mov"
     video.write_bytes(b"x")
-    assert cli.main(["--data-dir", str(tmp_path / "d"), "transcribe", str(video), "--from", "60", "--to", "180"]) == 0
+    assert cli.main(["--data-dir", str(tmp_path / "d"), "transcribe", str(video), "--from", "60", "--to", "180", "--engine", "local"]) == 0
     out = Path(capsys.readouterr().out.strip())
     assert out.name == "s.60-180.json" and json.loads(out.read_text(encoding="utf-8"))["language"] == "he"
 

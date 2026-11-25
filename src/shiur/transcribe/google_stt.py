@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import re
 import shutil
 import tempfile
@@ -37,12 +38,17 @@ from .gcloud import GCloud, TokenProvider
 from .gcs import Storage
 from .silence import cut_flac, detect, plan_pieces
 
+log = logging.getLogger("shiur")
 SYNC_PIECE_S = 55.0  # `Recognize` takes at most a minute of audio
 MAX_PHRASES = 1000  # chirp_3: more is an INVALID_ARGUMENT
 MAX_PHRASE_CHARS = 100
 # Operation codes that mean "Google had a problem, send it again": UNAVAILABLE, DEADLINE_EXCEEDED,
 # INTERNAL, RESOURCE_EXHAUSTED.
 _RETRY_CODES = {4, 8, 13, 14}
+# A piece longer than this must come back with at least one word per MIN_SECONDS_PER_WORD seconds
+# (live: 96-169 words a minute, so this only catches a piece that is empty or nearly so).
+MIN_CHECKED_PIECE_S = 120.0
+MIN_SECONDS_PER_WORD = 10.0
 
 
 # ---------------------------------------------------------------- pure helpers
@@ -52,7 +58,7 @@ def phrases_from(prompt: str, extra: tuple[str, ...] = ()) -> list[str]:
     """The glossary in `initial_prompt` (names and terms separated by commas, semicolons or lines) as the
     phrase list Google biases towards. chirp_3 ignores boost values, so there are none."""
     seen: dict[str, None] = {}
-    for part in [*re.split(r"[,;\n،]+", prompt or ""), *extra]:
+    for part in [*re.split(r"[,;\n،]+|\.\s+", prompt or ""), *extra]:  # a sentence ends a phrase too
         clean = part.strip().strip(".").strip()
         if clean and len(clean) <= MAX_PHRASE_CHARS:
             seen.setdefault(clean, None)
@@ -66,10 +72,61 @@ def seconds(offset: Any) -> float:
     return float(str(offset).rstrip("s"))
 
 
-def parse_results(results: list[dict], shift: float = 0.0) -> list[dict]:
-    """Google's `results` as our segments, moved `shift` seconds later. A result with words becomes a
-    segment from its first word to its last; a result with text but no words keeps its text with an
-    empty word list, placed after the previous one."""
+SENTENCE_END = (".", "?", "!")
+SPLIT_GAP_S = 1.0  # a pause this long also ends a segment
+MAX_SEGMENT_WORDS = 40
+
+
+def split_words(words: list[dict]) -> list[dict]:
+    """chirp_3 returns one result for a whole file (a 15-minute piece). The rest of the pipeline reads
+    sentence-sized segments with start times (the AI prompts, chapters), as the local engine gives,
+    so the words are cut after a sentence end, at a pause, or at most every 40 words."""
+    out: list[dict] = []
+    group: list[dict] = []
+
+    def flush() -> None:
+        if group:
+            out.append({"start": group[0]["start"], "end": group[-1]["end"],
+                        "text": " ".join(w["word"] for w in group), "words": list(group)})
+            group.clear()
+
+    for i, w in enumerate(words):
+        group.append(w)
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        if (w["word"].endswith(SENTENCE_END) or len(group) >= MAX_SEGMENT_WORDS
+                or (nxt is not None and nxt["start"] - w["end"] >= SPLIT_GAP_S)):
+            flush()
+    flush()
+    return out
+
+
+def repair_word_times(words: list[dict], limit: float | None = None) -> list[dict]:
+    """chirp_3's word times are not always sane (seen live: an end of 0.0, a run of words 51 s in the
+    past, which the trim planner would take as a 52-second pause). Time here only moves forward: a
+    word whose end is before its start, or before the end of the word before it, gets no time of its
+    own (it sits, with no length, where the previous word ended); a word that starts in the past but
+    ends properly starts where the previous word ended. Nothing leaves 0..`limit` (the piece's
+    length). The words and their order never change."""
+    out: list[dict] = []
+    prev_end = 0.0
+    for w in words:
+        s, e = float(w["start"]), float(w["end"])
+        if limit is not None:
+            s, e = min(max(s, 0.0), limit), min(max(e, 0.0), limit)
+        if e < s or e < prev_end:
+            s = e = prev_end  # no usable time at all
+        s = max(s, prev_end)  # a start in the past (but a good end) keeps the end
+        e = max(e, s)
+        out.append({**w, "start": s, "end": e})
+        prev_end = e
+    return out
+
+
+def parse_results(results: list[dict], shift: float = 0.0, limit: float | None = None) -> list[dict]:
+    """Google's `results` as our segments, moved `shift` seconds later. A result with words becomes
+    sentence-sized segments (see `split_words`) after `repair_word_times`; a result with text but no
+    words keeps its text with an empty word list, placed after the previous one. `limit` is the
+    length of the audio the results are about."""
     out: list[dict] = []
     cursor = shift
     for r in results:
@@ -78,20 +135,22 @@ def parse_results(results: list[dict], shift: float = 0.0) -> list[dict]:
             continue
         alt = alts[0]
         text = str(alt.get("transcript", "")).strip()
-        words = [
-            {"start": seconds(w.get("startOffset")) + shift, "end": seconds(w.get("endOffset")) + shift,
-             "word": str(w.get("word", "")).strip()}
-            for w in alt.get("words") or []
-        ]
+        words = repair_word_times(
+            [{"start": seconds(w.get("startOffset")), "end": seconds(w.get("endOffset")),
+              "word": str(w.get("word", "")).strip()} for w in alt.get("words") or []],
+            limit,
+        )
+        words = [{**w, "start": w["start"] + shift, "end": w["end"] + shift} for w in words]
         if not text and not words:
             continue
         if words:
-            start, end = words[0]["start"], words[-1]["end"]
+            out += split_words(words)
+            cursor = out[-1]["end"]
         else:
             start = cursor
             end = max(start, seconds(r.get("resultEndOffset")) + shift)
-        out.append({"start": start, "end": end, "text": text, "words": words})
-        cursor = end
+            out.append({"start": start, "end": end, "text": text, "words": words})
+            cursor = end
     return out
 
 
@@ -124,7 +183,7 @@ class GoogleSpeechTranscriber:
             "autoDecodingConfig": {},
             "features": {"enableWordTimeOffsets": True},
         }
-        phrases = phrases_from(self.cfg.initial_prompt, self.g.extra_phrases)
+        phrases = phrases_from(self.cfg.initial_prompt, self.g.extra_phrases) if self.g.use_phrases else []
         if phrases:
             config["adaptation"] = {"phraseSets": [{"inlinePhraseSet": {"phrases": [{"value": p} for p in phrases]}}]}
         return config
@@ -181,7 +240,7 @@ class GoogleSpeechTranscriber:
                 flac = cut_flac(wav, start, end, Path(tmp) / f"p{i}.flac")
                 body = {"config": config, "content": base64.b64encode(flac.read_bytes()).decode("ascii")}
                 answer = self._post("recognize", body, "Speech-to-Text recognize")
-                segments += parse_results(answer.get("results") or [], shift=start)
+                segments += parse_results(answer.get("results") or [], shift=start, limit=end - start)
         return segments
 
     # ---- long audio: bucket + one BatchRecognize per piece
@@ -293,12 +352,27 @@ class GoogleSpeechTranscriber:
         if error:
             code, message = int(error.get("code", 0) or 0), str(error.get("message", ""))
             if code in _RETRY_CODES:
-                p["attempt"] += 1  # a new object name and action key: the failed one is not matched again
-                atomic_write_text(work / "state.json", json.dumps(state))
-                raise RetryableError(f"Google could not transcribe a piece (code {code}): {message}")
+                self._resend(p, work, state, f"Google could not transcribe a piece (code {code}): {message}")
             raise PermanentError(f"Google refused a piece of the audio (code {code}): {message}")
         transcript = (entry.get("inlineResult") or {}).get("transcript") or entry.get("transcript") or {}
-        return parse_results(transcript.get("results") or [], shift=float(p["start"]))
+        length = float(p["end"]) - float(p["start"])
+        segments = parse_results(transcript.get("results") or [], shift=float(p["start"]), limit=length)
+        found = sum(len(s["words"]) for s in segments)
+        if length > MIN_CHECKED_PIECE_S and found < length / MIN_SECONDS_PER_WORD:
+            # a piece that comes back (nearly) empty would reach the trim planner as "no speech": ask once
+            # more; the same answer twice means the piece really is (nearly) silent, and it is kept
+            if p["attempt"] < 2:
+                self._resend(p, work, state, f"Google returned only {found} words for {length / 60:.0f} minutes of audio")
+            log.warning("a %.0f-minute piece has only %d words even after a second try; kept as it is", length / 60, found)
+        return segments
+
+    @staticmethod
+    def _resend(p: dict, work: Path, state: dict, why: str) -> None:
+        """Send this piece again under a new attempt number (a new object name and action key, so the
+        failed one is never matched again), and let the orchestrator retry the step."""
+        p["attempt"] += 1
+        atomic_write_text(work / "state.json", json.dumps(state))
+        raise RetryableError(why)
 
 
 def _operation_uris(op: dict) -> set[str]:

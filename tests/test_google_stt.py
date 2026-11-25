@@ -84,6 +84,21 @@ def test_phrases_come_from_the_glossary_without_boost_and_without_duplicates():
     assert phrases_from("x" * 101) == []  # a phrase may have 100 characters
 
 
+def test_one_long_result_is_cut_into_sentence_sized_segments():
+    def w(word, a, b):
+        return {"startOffset": f"{a}s", "endOffset": f"{b}s", "word": word}
+
+    words = [w("אחד", 0, 1), w("שתיים.", 1, 2), w("שלוש", 2, 3), w("ארבע", 5, 6), w("חמש", 6, 7)]
+    results = [{"alternatives": [{"transcript": "אחד שתיים. שלוש ארבע חמש", "words": words}]}]
+    segments = parse_results(results, shift=100.0)
+    assert [s["text"] for s in segments] == ["אחד שתיים.", "שלוש", "ארבע חמש"]  # a full stop, then a 2 s pause
+    assert [(s["start"], s["end"]) for s in segments] == [(100.0, 102.0), (102.0, 103.0), (105.0, 107.0)]
+    long = [w(f"w{i}", i, i + 0.5) for i in range(100)]
+    pieces = parse_results([{"alternatives": [{"transcript": "x", "words": long}]}])
+    assert [len(s["words"]) for s in pieces] == [40, 40, 20]  # never longer than 40 words
+    assert sum(len(s["words"]) for s in segments) == 5  # no word lost
+
+
 def test_durations_and_results_become_our_segments_on_a_shifted_timeline():
     assert seconds("1.200s") == 1.2 and seconds(None) == 0.0 and seconds("0s") == 0.0
     results = [
@@ -95,7 +110,7 @@ def test_durations_and_results_become_our_segments_on_a_shifted_timeline():
     ]
     segments = parse_results(results, shift=10.0)
     assert segments[0] == {"start": 10.5, "end": 11.8, "text": "שלום עולם", "words": [
-        {"start": 10.5, "end": 11.0, "word": "שלום"}, {"start": 10.0, "end": 11.8, "word": "עולם"}]}
+        {"start": 10.5, "end": 11.0, "word": "שלום"}, {"start": 11.0, "end": 11.8, "word": "עולם"}]}  # the missing start is repaired
     assert segments[1] == {"start": 11.8, "end": 13.0, "text": "בלי מילים", "words": []}
     assert len(segments) == 2
 
@@ -114,14 +129,27 @@ def test_short_audio_goes_inline_in_pieces_cut_at_a_pause_and_leaves_nothing_in_
     body = json.loads(calls[0][3])
     assert body["config"]["model"] == "chirp_3" and body["config"]["languageCodes"] == ["iw-IL"]
     assert body["config"]["features"] == {"enableWordTimeOffsets": True}
-    phrases = body["config"]["adaptation"]["phraseSets"][0]["inlinePhraseSet"]["phrases"]
-    assert [p["value"] for p in phrases] == ["הרב מיטלמן", "הרב שואקה", "בית הלוי"] and all("boost" not in p for p in phrases)
     assert [c[1].split("/v2/")[0] for c in calls] == ["https://eu-speech.googleapis.com"] * 2
     assert [round(s["words"][0]["start"], 1) for s in transcript.segments] == [0.5, 51.5]  # the second piece shifted
     assert not fake.requests("POST", "upload") and not fake.objects  # nothing went to the bucket
     saved = load_valid(out)  # the same schema the local engine writes
     assert saved is not None and saved.language == "he" and saved.duration == 90.0
     assert json.loads(out.read_text(encoding="utf-8"))["engine"] == "google"
+
+
+def test_the_glossary_phrases_are_built_without_boost_but_google_refuses_them_with_word_timestamps(tmp_path, ctx, fake, silences):
+    t, _ = build(fake, ctx, use_phrases=True)
+    phrases = t._recognition_config()["adaptation"]["phraseSets"][0]["inlinePhraseSet"]["phrases"]
+    assert [p["value"] for p in phrases] == ["הרב מיטלמן", "הרב שואקה", "בית הלוי"] and all("boost" not in p for p in phrases)
+    with pytest.raises(PermanentError, match="404"):  # what the real chirp_3 does (checked live 2026-11-25)
+        t.transcribe(make_wav(tmp_path / "a.wav", 30.0), tmp_path / "t.json")
+
+
+def test_phrases_are_not_sent_by_default_because_google_refuses_them_with_word_timestamps(tmp_path, ctx, fake, silences):
+    t, _ = build(fake, ctx)
+    t.transcribe(make_wav(tmp_path / "a.wav", 30.0), tmp_path / "t.json")
+    config = json.loads(fake.requests("POST", ":recognize")[0][3])["config"]
+    assert "adaptation" not in config and config["features"] == {"enableWordTimeOffsets": True}
 
 
 def test_a_finished_transcript_is_returned_without_a_request(tmp_path, ctx, fake, silences):
@@ -158,7 +186,9 @@ def test_a_lesson_is_sent_in_pieces_waited_for_merged_and_cleaned_up(tmp_path, c
     assert len(fake.operations) == 3 and len(fake.objects) == 3  # all pieces sent at once
 
     transcript, _ = finish(t, wav, out)
-    assert [round(s["words"][0]["start"], 1) for s in transcript.segments] == [0.5, 896.5, 1796.5]
+    starts = [round(s["words"][0]["start"], 1) for s in transcript.segments]
+    assert {0.5, 896.5, 1796.5} <= set(starts) and starts == sorted(starts)  # each piece shifted by its start
+    assert len(transcript.segments) > 100  # sentences, not one segment per piece as chirp_3 returns them
     assert len(fake.operations) == 3  # polling never sent anything again
     assert fake.objects == {}  # the bucket is empty again
     assert not (work / "transcript.stt").exists()  # the working folder is gone
@@ -189,7 +219,7 @@ def test_a_restart_while_google_works_sends_nothing_twice(tmp_path, ctx, fake, s
         first.transcribe(wav, out)
     second, _ = build(fake, ctx)  # a new process: only the files and the database remain
     transcript, _ = finish(second, wav, out)
-    assert len(fake.requests("POST", "batchRecognize")) == 3 and len(transcript.segments) == 3
+    assert len(fake.requests("POST", "batchRecognize")) == 3 and len(transcript.segments) > 100
     assert len(fake.requests("POST", "upload")) == 3
 
 
@@ -230,7 +260,7 @@ def test_a_google_side_failure_resends_only_that_piece(tmp_path, ctx, fake, sile
     with pytest.raises(RetryableError, match="code 14"):
         t.transcribe(wav, out)
     transcript, _ = finish(t, wav, out)
-    assert len(transcript.segments) == 3 and len(fake.operations) == 4  # three pieces plus one resent
+    assert len(transcript.segments) > 100 and len(fake.operations) == 4  # three pieces plus one resent
     assert any(name.endswith("p1.a2.flac") for name in (json.loads(c[3])["files"][0]["uri"] for c in fake.requests("POST", "batchRecognize")))
 
 
@@ -243,6 +273,91 @@ def test_a_piece_google_refuses_halts_instead_of_trying_forever(tmp_path, ctx, f
         t.transcribe(wav, out)
     with pytest.raises(PermanentError, match="code 3"):
         t.transcribe(wav, out)
+
+
+# ---------------------------------------------------------------- word times that cannot be trusted (seen live)
+
+
+def word(text, a, b):
+    return {"word": text, "start": a, "end": b}
+
+
+def test_repair_keeps_time_moving_forward_and_never_changes_the_words():
+    live = [  # the patterns of the first real lesson
+        word("a", 311.6, 312.5), word("b", 312.5, 313.2), word("כמו", 313.8, 262.8), word("רבי", 262.8, 263.1),
+        word("עקיבא", 263.1, 263.6), word("כמו", 315.5, 315.6), word("לא", 677.0, 0.0), word("אחרים", 677.0, 677.5),
+    ]
+    fixed = google_stt.repair_word_times(live)
+    assert [w["word"] for w in fixed] == [w["word"] for w in live]
+    assert all(w["end"] >= w["start"] for w in fixed)
+    assert all(b["start"] >= a["end"] - 1e-9 for a, b in zip(fixed, fixed[1:]))  # nothing goes back in time
+    assert [(w["start"], w["end"]) for w in fixed[2:5]] == [(313.2, 313.2)] * 3  # no time of their own
+    assert max(b["start"] - a["end"] for a, b in zip(fixed, fixed[1:])) < 400  # the 51 s phantom pause is gone
+    assert fixed[5] == word("כמו", 315.5, 315.6)  # good words are untouched
+
+
+def test_repair_keeps_words_inside_the_piece_and_is_a_no_op_on_clean_input():
+    clean = [word("a", 0.0, 0.5), word("b", 0.5, 1.0), word("c", 1.4, 1.9)]
+    assert google_stt.repair_word_times(clean, limit=10.0) == clean
+    far = google_stt.repair_word_times([word("a", 5.0, 99.0)], limit=10.0)
+    assert far == [word("a", 5.0, 10.0)]
+    assert google_stt.repair_word_times([]) == []
+
+
+def test_a_lesson_with_glitched_word_times_comes_out_ordered_and_complete(tmp_path, ctx, fake, silences):
+    silences.extend(LESSON)
+    fake.glitch = True
+    t, _ = build(fake, ctx)
+    transcript, _ = finish(t, make_wav(tmp_path / "audio.wav", 2400.0), tmp_path / "transcript.json")
+    words = [w for s in transcript.segments for w in s["words"]]
+    assert all(w["end"] >= w["start"] for w in words)
+    assert all(b["start"] >= a["end"] - 1e-9 for a, b in zip(words, words[1:]))
+    assert max(b["start"] - a["end"] for a, b in zip(words, words[1:])) < 5.0  # no phantom pause
+    assert sum(1 for w in words if w["word"].startswith("מילה")) == len(words)  # no word dropped
+
+
+# ---------------------------------------------------------------- a piece that comes back empty
+
+
+def empty_first_piece(fake, answers):
+    original = fake._default_results
+
+    def results(uri):
+        if uri.endswith("p0.a1.flac") and "first" in answers:
+            return []
+        if uri.endswith("p0.a2.flac") and "second" in answers:
+            return []
+        return original(uri)
+
+    fake.results = results
+
+
+def test_an_empty_piece_is_sent_once_more_and_then_the_lesson_goes_on(tmp_path, ctx, fake, silences):
+    silences.extend(LESSON)
+    empty_first_piece(fake, {"first"})
+    t, _ = build(fake, ctx)
+    wav, out = make_wav(tmp_path / "audio.wav", 2400.0), tmp_path / "transcript.json"
+    with pytest.raises(StillProcessing):
+        t.transcribe(wav, out)
+    with pytest.raises(RetryableError, match="only 0 words"):
+        t.transcribe(wav, out)
+    transcript, _ = finish(t, wav, out)
+    assert len(fake.operations) == 4  # three pieces plus the one that was sent again
+    assert any(w["start"] < 100 for s in transcript.segments for w in s["words"])  # the first minutes are there
+
+
+def test_a_piece_that_is_empty_twice_is_kept_as_silence(tmp_path, ctx, fake, silences, caplog):
+    silences.extend(LESSON)
+    empty_first_piece(fake, {"first", "second"})
+    t, _ = build(fake, ctx)
+    wav, out = make_wav(tmp_path / "audio.wav", 2400.0), tmp_path / "transcript.json"
+    with pytest.raises(StillProcessing):
+        t.transcribe(wav, out)
+    with pytest.raises(RetryableError):
+        t.transcribe(wav, out)
+    transcript, _ = finish(t, wav, out)  # no endless loop, no halt
+    assert not any(w["start"] < 890 for s in transcript.segments for w in s["words"])
+    assert len(fake.operations) == 4 and "kept as it is" in caplog.text
 
 
 # ---------------------------------------------------------------- Google's errors, in our classes

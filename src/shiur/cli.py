@@ -77,7 +77,7 @@ def cmd_transcribe(cfg: Config, args: argparse.Namespace) -> int:
 
     from .actions import ActionLog
     from .context import build_transcriber
-    from .errors import StillProcessing
+    from .errors import RetryableError, StillProcessing
     from .transcribe.audio import extract
 
     engine = args.engine or cfg.transcribe.engine
@@ -89,13 +89,21 @@ def cmd_transcribe(cfg: Config, args: argparse.Namespace) -> int:
     db = _open_db(cfg)
     transcriber = build_transcriber(tcfg, ActionLog(db))
     began = time.monotonic()
+    failures = 0
     while True:  # a lesson sent to Google is waited for here, instead of by the service
         try:
             transcriber.transcribe(wav, out)
             break
         except StillProcessing as waiting:
+            failures = 0
             print(f"{waiting} (looking again in {waiting.retry_in:.0f} s)", file=sys.stderr)
             time.sleep(waiting.retry_in)
+        except RetryableError as problem:  # a hiccup: try again (nothing is sent twice), but not forever
+            failures += 1
+            if failures > 8:
+                raise
+            print(f"{problem} (try {failures} of 8, again in 30 s)", file=sys.stderr)
+            time.sleep(30.0)
     print(f"{engine}: {time.monotonic() - began:.0f} s", file=sys.stderr)
     print(out)
     return 0

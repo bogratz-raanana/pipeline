@@ -57,6 +57,9 @@ class GoogleSpeechConfig:
     dynamic_batch: bool = False  # about 5x cheaper, but a lesson may wait up to 24 hours
     piece_minutes: float = 15.0  # a batch piece; with word timestamps Google allows 20 minutes
     sync_max_minutes: float = 6.0  # audio up to this long is sent inline, without the bucket
+    # Phrase biasing from the glossary. Off: checked 2026-11-25, chirp_3 answers 404 when word timestamps
+    # (which the trim planner needs) and phrases are asked for together, in eu and us, inline or stored.
+    use_phrases: bool = False
     extra_phrases: tuple[str, ...] = ()  # added to the phrases taken from `initial_prompt`
     poll_seconds: float = 30.0  # how often a running operation is looked at (x20 with dynamic batch)
     speed_ratio: float = 0.15  # seconds of waiting per second of audio, for the estimate shown to the owner
@@ -195,7 +198,7 @@ def _choice(section: str, name: str, value: object, allowed: tuple[str, ...]) ->
 
 def _google_config(raw: dict) -> GoogleSpeechConfig:
     d = GoogleSpeechConfig()
-    values = {k: _coerce(getattr(d, k), raw.get(k, getattr(d, k))) for k in d.__dataclass_fields__ if k != "extra_phrases"}
+    values = {k: _coerce(getattr(d, k), raw.get(k, getattr(d, k))) for k in d.__dataclass_fields__ if k != "extra_phrases"}  # noqa: E501
     phrases = raw.get("extra_phrases", d.extra_phrases)
     if isinstance(phrases, str):
         phrases = [phrases]

@@ -41,9 +41,30 @@ class FakeGoogleCloud:
         self.operations: dict[str, dict] = {}
         self.calls: list[tuple[str, str, dict, bytes | None]] = []
         self.injections: list[list] = []
-        self.results: Callable[[str], list[dict]] = lambda uri: default_results()
+        self.results: Callable[[str], list[dict]] = self._default_results
+        self.glitch = False  # bad word times in the first piece, as chirp_3 produced live
         self.fail_with: dict[str, dict] = {}  # object name -> the operation's error, e.g. {"code": 14}
         self.bucket_info: dict = {"location": location.upper(), "lifecycle": {"rule": [{"action": {"type": "Delete"}}]}}
+
+    def _default_results(self, uri: str) -> list[dict]:
+        """Like chirp_3 seen live: a batch file comes back as ONE result holding every word (a word
+        every 0.6 s, a full stop after every sixth), not as sentences. Inline calls give a short one."""
+        if uri == "inline":
+            return default_results()
+        name = uri.split(f"gs://{self.bucket}/", 1)[-1]
+        m = re.match(rb"flac ([\d.]+)-([\d.]+)", self.objects.get(name, b""))
+        length = float(m.group(2)) - float(m.group(1)) if m else 10.0
+        words = []
+        for i in range(max(2, int(length // 0.6) - 2)):
+            start = 0.5 + 0.6 * i
+            words.append({"startOffset": f"{start:.3f}s", "endOffset": f"{start + 0.4:.3f}s",
+                          "word": f"מילה{i}" + ("." if i % 6 == 5 else "")})
+        if self.glitch and name.endswith("p0.a1.flac") and len(words) > 12:
+            words[3]["endOffset"] = "0s"  # an end before its start
+            for i in (7, 8, 9):  # a run of words far in the past
+                words[i]["startOffset"], words[i]["endOffset"] = "2.000s", "2.300s"
+        text = " ".join(w["word"] for w in words)
+        return [{"alternatives": [{"transcript": text, "words": words}], "resultEndOffset": words[-1]["endOffset"]}]
 
     # ------------------------------------------------------------ test controls
 
@@ -105,12 +126,16 @@ class FakeGoogleCloud:
             request = json.loads(body or b"{}")
             if not request.get("content") or request["config"]["model"] != "chirp_3":
                 return failure(400, "INVALID_ARGUMENT", "bad recognize request")
+            if self._timestamps_with_phrases(request):
+                return failure(404, "NOT_FOUND", "Requested entity was not found.")
             return answer({"results": self.results("inline")})
         if method == "POST" and path == f"{base}/recognizers/_:batchRecognize":
             request = json.loads(body or b"{}")
             files = request.get("files") or []
             if len(files) != 1 or request.get("recognitionOutputConfig") != {"inlineResponseConfig": {}}:
                 return failure(400, "INVALID_ARGUMENT", "one file with an inline response")
+            if self._timestamps_with_phrases(request):
+                return failure(404, "NOT_FOUND", "Requested entity was not found.")
             name = f"projects/{self.project}/locations/{self.location}/operations/op{len(self.operations) + 1}"
             self.operations[name] = {"uri": files[0]["uri"], "polls": 0, "request": request}
             return answer({"name": name, "metadata": {"@type": "type.googleapis.com/google.cloud.speech.v2.OperationMetadata"}})
@@ -125,6 +150,12 @@ class FakeGoogleCloud:
             op["polls"] += 1
             return answer(self._operation(name, op, finished=op["polls"] > self.ready_after))
         return failure(404, "NOT_FOUND", path)
+
+    @staticmethod
+    def _timestamps_with_phrases(request: dict) -> bool:
+        """The real chirp_3 (checked 2026-11-25) answers 404 to word timestamps together with phrases."""
+        config = request.get("config") or {}
+        return bool((config.get("features") or {}).get("enableWordTimeOffsets") and config.get("adaptation"))
 
     def _operation(self, name: str, op: dict, finished: bool) -> dict:
         uri = op["uri"]

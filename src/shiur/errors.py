@@ -47,6 +47,10 @@ class PermanentError(ShiurError):
     """Retrying cannot help. The lesson is halted and shown as needing attention."""
 
 
+class VideoNotFound(PermanentError):
+    """The video is not on the channel (deleted by hand, or never finished uploading)."""
+
+
 class UnresolvedAction(PermanentError):
     """An external effect was interrupted and cannot be checked automatically.
 

@@ -187,6 +187,31 @@ def test_the_privacy_guard_says_once_that_the_network_is_down(ctx, caplog):
     assert len(lines) == 1 and lines[0].levelno == logging.WARNING and lines[0].exc_info is None
 
 
+def test_a_video_deleted_on_youtube_is_skipped_by_the_guard_and_reported_once(ctx, caplog):
+    from shiur.errors import VideoNotFound
+
+    seed_fake_lessons(ctx.db, 1)
+    lesson = ctx.db.list_lessons()[0]
+    ctx.db.conn.execute("UPDATE lessons SET youtube_video_id='gone1' WHERE id=?", (lesson.id,))
+    ctx.db.conn.commit()
+
+    class EmptyChannel:
+        calls = 0
+
+        def privacy(self, video_id):
+            self.calls += 1
+            raise VideoNotFound(f"video {video_id} not found")
+
+    ctx.video_host = EmptyChannel()
+    orch = Orchestrator(ctx, build_fake_steps(), ctx.cfg.retry)
+    with caplog.at_level(logging.WARNING, logger="shiur"):
+        assert orch.run_guard() == [] and orch.run_guard() == [] and orch.run_guard() == []
+    assert ctx.video_host.calls == 3  # still looked at each time (it may come back), without a traceback
+    lines = [r for r in caplog.records if "not on the channel" in r.getMessage()]
+    assert len(lines) == 1 and lines[0].exc_info is None
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
 # ---------------------------------------------------------------- the service's hooks and the reply reader
 
 def test_a_hook_without_network_is_reported_once_per_outage(caplog):

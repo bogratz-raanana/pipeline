@@ -18,9 +18,11 @@ from __future__ import annotations
 import logging
 
 from .context import Context
+from .errors import VideoNotFound
 from .models import State
 
 log = logging.getLogger("shiur")
+_REPORTED_GONE: set[str] = set()  # videos already reported as gone: said once, not every minute
 
 _MAY_BE_PUBLIC = frozenset({State.PUBLISHED, State.PUBLISH_APPROVED})
 
@@ -32,7 +34,14 @@ def enforce_privacy(ctx: Context) -> list[str]:
         video_id = lesson.youtube_video_id
         if not video_id or lesson.state in _MAY_BE_PUBLIC:
             continue
-        if ctx.video_host.privacy(video_id) != "private":
+        try:
+            privacy = ctx.video_host.privacy(video_id)
+        except VideoNotFound:  # deleted on YouTube: a video that is gone cannot be public, nothing to guard
+            if video_id not in _REPORTED_GONE:
+                _REPORTED_GONE.add(video_id)
+                log.warning("%s: its video %s is not on the channel any more; the guard skips it", lesson.code, video_id)
+            continue
+        if privacy != "private":
             ctx.video_host.set_privacy(video_id, "private")
             ctx.db.event(lesson.id, "privacy_guard", video_id=video_id, state=lesson.state.value)
             log.warning("%s: video was not private in state %s; set private", lesson.code, lesson.state.value)

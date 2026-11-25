@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Mapping, Protocol
 
 from ..db import Database
-from ..errors import AuthError, PermanentError, QuotaExceeded, RetryableError
+from ..errors import AuthError, PermanentError, QuotaExceeded, RetryableError, VideoNotFound
 from ..thumbnail.contract import MAX_BYTES, image_info
 from .http import Response, Transport
 from .quota import QuotaLedger, next_pacific_midnight
@@ -162,7 +162,7 @@ class YouTubeClient:
     def _video(self, video_id: str, part: str) -> dict:
         items = self._get("videos.list", "videos", part=part, id=video_id).get("items", [])
         if not items:
-            raise PermanentError(f"video {video_id} not found")
+            raise VideoNotFound(f"video {video_id} not found")
         return items[0]
 
     # ------------------------------------------------------------------ finding and reading

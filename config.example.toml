@@ -74,6 +74,7 @@ language = "iw-IL"
 dynamic_batch = false # true: about 5 times cheaper, but a lesson may wait up to 24 hours
 piece_minutes = 15    # a lesson is sent in pieces cut at pauses (Google allows 20 min with word timestamps)
 sync_max_minutes = 6  # audio up to this long (the filter sample, the start and end) is sent directly, without the bucket
+use_phrases = false   # bias towards the glossary in initial_prompt. Keep false: with word timestamps on, chirp_3 answers 404 (checked 2026-11-25)
 extra_phrases = []    # names and terms added to the glossary taken from initial_prompt (at most 1000 in all)
 poll_seconds = 30     # how often a running job is looked at (x20 with dynamic_batch)
 speed_ratio = 0.15    # seconds of waiting per second of video, for the estimate shown when asking whether to transcribe
