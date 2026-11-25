@@ -46,6 +46,23 @@ class TrimConfig:
 
 
 @dataclass(frozen=True)
+class GoogleSpeechConfig:
+    """`[transcribe.google]`: used only when `[transcribe] engine = "google"`."""
+
+    project_id: str = ""
+    location: str = "eu"  # chirp_3 runs only in the "eu" and "us" multi-regions
+    bucket: str = ""  # in the same location, with a 1-day lifecycle rule (docs/GO_LIVE.md)
+    model: str = "chirp_3"
+    language: str = "iw-IL"
+    dynamic_batch: bool = False  # about 5x cheaper, but a lesson may wait up to 24 hours
+    piece_minutes: float = 15.0  # a batch piece; with word timestamps Google allows 20 minutes
+    sync_max_minutes: float = 6.0  # audio up to this long is sent inline, without the bucket
+    extra_phrases: tuple[str, ...] = ()  # added to the phrases taken from `initial_prompt`
+    poll_seconds: float = 30.0  # how often a running operation is looked at (x20 with dynamic batch)
+    speed_ratio: float = 0.15  # seconds of waiting per second of audio, for the estimate shown to the owner
+
+
+@dataclass(frozen=True)
 class TranscribeConfig:
     model: str = "ivrit-ai/whisper-large-v3-turbo-ct2"  # the slower, more accurate: ivrit-ai/whisper-large-v3-ct2
     threads: int = 4
@@ -59,6 +76,8 @@ class TranscribeConfig:
     connect_check_s: float = 3.0  # how often the service checks whether the phone is connected
     device_check_s: float = 30.0  # how often it looks at a connected phone for new videos
     speed_ratio: float = 0.76  # seconds of work per second of audio; measured on the laptop, then learned from real runs
+    engine: str = "local"  # "local" (faster-whisper on this PC) or "google" (Speech-to-Text in the cloud)
+    google: GoogleSpeechConfig = field(default_factory=GoogleSpeechConfig)
 
 
 @dataclass(frozen=True)
@@ -164,6 +183,27 @@ def _transcribe_mode(value: object) -> str:
     return str(value)
 
 
+TRANSCRIBE_ENGINES = ("local", "google")
+GOOGLE_LOCATIONS = ("eu", "us")
+
+
+def _choice(section: str, name: str, value: object, allowed: tuple[str, ...]) -> str:
+    if value not in allowed:
+        raise ValueError(f"[{section}] {name} must be one of {', '.join(allowed)}, not {value!r}")
+    return str(value)
+
+
+def _google_config(raw: dict) -> GoogleSpeechConfig:
+    d = GoogleSpeechConfig()
+    values = {k: _coerce(getattr(d, k), raw.get(k, getattr(d, k))) for k in d.__dataclass_fields__ if k != "extra_phrases"}
+    phrases = raw.get("extra_phrases", d.extra_phrases)
+    if isinstance(phrases, str):
+        phrases = [phrases]
+    values["extra_phrases"] = tuple(str(p) for p in phrases)
+    values["location"] = _choice("transcribe.google", "location", values["location"], GOOGLE_LOCATIONS)
+    return GoogleSpeechConfig(**values)
+
+
 def default_data_dir() -> Path:
     base = os.environ.get("LOCALAPPDATA")
     return Path(base) / "ShiurPipeline" if base else Path.home() / ".shiur"
@@ -240,6 +280,8 @@ def load_config(config_path: Path | None = None, data_dir: Path | None = None) -
             connect_check_s=float(tsc.get("connect_check_s", tcd.connect_check_s)),
             device_check_s=float(tsc.get("device_check_s", tcd.device_check_s)),
             speed_ratio=float(tsc.get("speed_ratio", tcd.speed_ratio)),
+            engine=_choice("transcribe", "engine", tsc.get("engine", tcd.engine), TRANSCRIBE_ENGINES),
+            google=_google_config(tsc.get("google", {})),
         ),
         edit=EditConfig(
             **{k: type(getattr(ed, k))(edt.get(k, getattr(ed, k))) for k in ed.__dataclass_fields__}

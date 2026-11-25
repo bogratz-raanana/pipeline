@@ -63,6 +63,20 @@ popup_timeout_s = 120 # no answer in this many seconds counts as No
 connect_check_s = 3   # how often the service checks whether the phone is connected
 device_check_s = 30   # how often it looks at a connected phone for new videos
 speed_ratio = 0.76    # seconds of work per second of video; measured on the laptop, then learned from real runs on this PC
+engine = "local"      # "local": faster-whisper on this PC (the default). "google": Google Speech-to-Text in the cloud (set [transcribe.google] below, then `shiur auth gcloud`; steps in docs/GO_LIVE.md section 8)
+
+[transcribe.google]   # used only when engine = "google"
+project_id = ""       # the Google Cloud project (the same one as for YouTube and Gmail)
+location = "eu"       # "eu" or "us": chirp_3 runs only in these two
+bucket = ""           # a Cloud Storage bucket in the same location, with a 1-day lifecycle rule
+model = "chirp_3"
+language = "iw-IL"
+dynamic_batch = false # true: about 5 times cheaper, but a lesson may wait up to 24 hours
+piece_minutes = 15    # a lesson is sent in pieces cut at pauses (Google allows 20 min with word timestamps)
+sync_max_minutes = 6  # audio up to this long (the filter sample, the start and end) is sent directly, without the bucket
+extra_phrases = []    # names and terms added to the glossary taken from initial_prompt (at most 1000 in all)
+poll_seconds = 30     # how often a running job is looked at (x20 with dynamic_batch)
+speed_ratio = 0.15    # seconds of waiting per second of video, for the estimate shown when asking whether to transcribe
 
 [edit]
 width = 1920

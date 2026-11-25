@@ -168,7 +168,8 @@ def step_accepted(ctx, lesson):
             for i in range(len(windows)):
                 (work / f"transcript.edge{i}.json").unlink(missing_ok=True)
         faults.crash_point("after_effect")
-        record_ratio(ctx.db, time.monotonic() - started, audio_s)  # learn this PC's speed
+        if ctx.cfg.transcribe.engine == "local":  # the cloud engine's time is waiting, not this PC's speed
+            record_ratio(ctx.db, time.monotonic() - started, audio_s)  # learn this PC's speed
     # Edges of a recording too short to have two separate parts were transcribed whole: a full transcript.
     done = EDGES if windows is not None else FULL
     return StepResult(State.TRANSCRIBED, [ArtifactSpec("transcript", out)], data_updates={"transcribe": done})

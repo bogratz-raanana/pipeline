@@ -16,7 +16,7 @@ from typing import Callable, Mapping, Protocol, Sequence
 from . import faults
 from .config import RetryConfig
 from .context import Context
-from .errors import DeviceGone, InvalidTransition, NetworkDown, PermanentError, QuotaExceeded, StateConflict
+from .errors import DeviceGone, InvalidTransition, NetworkDown, PermanentError, QuotaExceeded, StateConflict, StillProcessing
 from .guard import enforce_privacy
 from .models import Lesson, State, StepResult
 
@@ -55,6 +55,7 @@ class Orchestrator:
         self.retry = retry
         self._offline: dict[int, int] = {}  # lesson id -> network waits in a row (see NetworkDown)
         self._guard_offline = False
+        self._processing: set[int] = set()  # lessons whose cloud work is running (see StillProcessing)
 
     def _runnable(self) -> list[Lesson]:
         db = self.ctx.db
@@ -82,7 +83,7 @@ class Orchestrator:
         step = self.steps[lesson.state]
         faults.set_current(lesson.state.value)
         faults.crash_point("before_step")
-        offline = False
+        offline = still = False
         try:
             result = step(self.ctx, lesson)
         except PermanentError as exc:
@@ -99,6 +100,13 @@ class Orchestrator:
                     self.on_wait(lesson, exc)
                 except Exception:  # noqa: BLE001 - a notice must never break the pipeline
                     log.exception("on_wait failed")
+        except StillProcessing as exc:  # cloud work not finished: look again later, no attempt used
+            still = True
+            first = lesson.id not in self._processing
+            self._processing.add(lesson.id)
+            if first:
+                log.info("%s: waiting for the cloud: %s", lesson.code, exc)
+            db.record_wait(lesson.id, lesson.state, str(exc), exc.retry_in, event=first)
         except NetworkDown as exc:  # the PC is offline: wait it out without using up attempts
             offline = True
             waits = self._offline.get(lesson.id, 0)
@@ -128,6 +136,8 @@ class Orchestrator:
             faults.set_current(None)
             if not offline:
                 self._offline.pop(lesson.id, None)  # the outage (if any) is over for this lesson
+            if not still:
+                self._processing.discard(lesson.id)
         return True
 
     def run_until_idle(self, max_steps: int = 100_000) -> int:

@@ -50,5 +50,20 @@ Start the service by hand first: `uv run shiur service --production` and watch t
 ## 7. Three supervised lessons
 Film a short test lesson, plug the phone in (or drop the file in the folder), watch it arrive, read the approval email, reply, check the video on YouTube. Do it three times, once with a rejected title, once with a rejected cut. The pipeline deletes nothing.
 
+## 8. Cloud transcription with Google Speech-to-Text  [you]  (optional; Phase 16)
+Everything works with the local engine; do this only to use `engine = "google"`. Use the SAME Google Cloud project as YouTube and Gmail.
+1. **Billing:** connect a billing account to the project (Billing, Link a billing account).
+2. **APIs:** enable "Cloud Speech-to-Text API" and "Cloud Storage" (APIs & Services, Library).
+3. **Bucket:** Cloud Storage, Create. Name it (for example `shiur-stt-<random>`), location type **Multi-region, `eu`** (to match `location = "eu"`), class Standard, access "Uniform", **block public access**.
+4. **Lifecycle rule** (bucket, Lifecycle, Add a rule): action Delete object, condition Age 1 day. The pipeline deletes each file itself right after use; this is the safety net.
+5. **Budget alert:** Billing, Budgets & alerts, Create budget, for example $10 a month with alerts at 50%, 90% and 100%. An alert does not stop spending; it only tells you.
+6. **Sign-in:** OAuth consent screen, Audience: if it says "Testing", every Google sign-in (YouTube, Gmail, this one) expires after 7 days; "In production" avoids that (an "unverified app" warning is normal for a personal app). Data access: add the scope `.../auth/cloud-platform`.
+7. `uv run shiur auth gcloud` (a browser opens: sign in as the account that owns the project).
+8. In `config.toml`: `[transcribe] engine = "google"` and fill in `[transcribe.google]` (`project_id`, `bucket`).
+9. `uv run shiur doctor --online` must show the bucket and "Google Speech-to-Text ... answered" (one second of silence, a fraction of a cent).
+10. Restart the service (`Stop-ScheduledTask` / `Start-ScheduledTask` for `ShiurPipeline`) when no step is running.
+To compare the two engines on one lesson: `uv run shiur transcribe "<video>" --engine local` and `--engine google`, then `uv run python tools/compare_transcripts.py <local.json> <google.json>`.
+Note: Hebrew in chirp_3 is Preview (Google may change it); a lesson is sent to Google as audio only, and each piece is deleted from the bucket after use.
+
 ## Not built yet
 The iPhone reader (`ingest/afc_device.py`; needs the Phase 0 spike on the real phone and the Apple Devices app), and `tools/build_catalog.py`.

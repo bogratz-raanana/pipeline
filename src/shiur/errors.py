@@ -33,6 +33,16 @@ class NetworkDown(RetryableError):
     network never halts anything. An HTTP answer (5xx, 429) is NOT this: the server is reachable."""
 
 
+class StillProcessing(RetryableError):
+    """Work started elsewhere (a cloud transcription) is not finished yet. Like DeviceGone it is
+    waited out without using up the lesson's attempts; the step is run again after `retry_in`
+    seconds and picks the work up where it was."""
+
+    def __init__(self, message: str, retry_in: float = 30.0) -> None:
+        super().__init__(message)
+        self.retry_in = retry_in
+
+
 class PermanentError(ShiurError):
     """Retrying cannot help. The lesson is halted and shown as needing attention."""
 

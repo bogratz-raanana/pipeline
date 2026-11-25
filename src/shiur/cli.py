@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 import threading
 import time
 from pathlib import Path
@@ -72,14 +73,30 @@ def cmd_requeue(cfg: Config, args: argparse.Namespace) -> int:
 
 
 def cmd_transcribe(cfg: Config, args: argparse.Namespace) -> int:
-    from .transcribe.audio import extract
-    from .transcribe.faster_whisper_local import FasterWhisperTranscriber
+    import dataclasses
 
+    from .actions import ActionLog
+    from .context import build_transcriber
+    from .errors import StillProcessing
+    from .transcribe.audio import extract
+
+    engine = args.engine or cfg.transcribe.engine
+    tcfg = dataclasses.replace(cfg.transcribe, engine=engine)
     part = "" if args.start is None and args.end is None else f".{args.start or 0:g}-{'end' if args.end is None else format(args.end, 'g')}"
     folder = cfg.work_dir / "transcribe"
     wav = extract(args.file, folder / f"{args.file.stem}{part}.wav", args.start, args.end)
-    out = folder / f"{args.file.stem}{part}.json"
-    FasterWhisperTranscriber(cfg.transcribe).transcribe(wav, out)
+    out = folder / f"{args.file.stem}{part}{'' if engine == 'local' else '.' + engine}.json"
+    db = _open_db(cfg)
+    transcriber = build_transcriber(tcfg, ActionLog(db))
+    began = time.monotonic()
+    while True:  # a lesson sent to Google is waited for here, instead of by the service
+        try:
+            transcriber.transcribe(wav, out)
+            break
+        except StillProcessing as waiting:
+            print(f"{waiting} (looking again in {waiting.retry_in:.0f} s)", file=sys.stderr)
+            time.sleep(waiting.retry_in)
+    print(f"{engine}: {time.monotonic() - began:.0f} s", file=sys.stderr)
     print(out)
     return 0
 
@@ -309,6 +326,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("file", type=Path)
     p.add_argument("--from", dest="start", type=float, default=None, help="start, in seconds")
     p.add_argument("--to", dest="end", type=float, default=None, help="end, in seconds")
+    p.add_argument("--engine", choices=("local", "google"), default=None,
+                   help="override [transcribe] engine (to compare the two on the same file)")
     p = sub.add_parser("secrets", help="keys and sign-ins in Windows Credential Manager (never printed)")
     sp = p.add_subparsers(dest="action", required=True)
     sp.add_parser("status", help="which secrets are stored (not their values)")
@@ -325,11 +344,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--online", action="store_true",
                    help="also make one tiny read-only call to Claude, YouTube and Gmail to prove the keys work")
     p = sub.add_parser("auth", help="sign in to Google once in the browser")
-    p.add_argument("service", choices=("youtube", "gmail"))
+    p.add_argument("service", choices=("youtube", "gmail", "gcloud"))
     return parser
 
 
-SECRET_NAMES = ("anthropic", "youtube", "gmail", "google-client")
+SECRET_NAMES = ("anthropic", "youtube", "gmail", "gcloud", "google-client")
 
 
 def _read_clipboard() -> str:
@@ -445,12 +464,13 @@ def cmd_doctor(cfg: Config, args: argparse.Namespace) -> int:
 
 def cmd_auth(cfg: Config, args: argparse.Namespace) -> int:
     """Sign in once in the browser: `youtube` as the channel account, `gmail` as the bot account."""
-    from .oauth import GMAIL_SCOPES, YOUTUBE_SCOPES, authorize, load_client
+    from .oauth import GCLOUD_SCOPES, GMAIL_SCOPES, YOUTUBE_SCOPES, authorize, load_client
     from .secrets import default_store
 
     store = default_store()
-    scopes = YOUTUBE_SCOPES if args.service == "youtube" else GMAIL_SCOPES
-    who = "the CHANNEL account" if args.service == "youtube" else "the BOT Gmail account"
+    scopes = {"youtube": YOUTUBE_SCOPES, "gmail": GMAIL_SCOPES, "gcloud": GCLOUD_SCOPES}[args.service]
+    who = {"youtube": "the CHANNEL account", "gmail": "the BOT Gmail account",
+           "gcloud": "the account that owns the Google Cloud project (billing)"}[args.service]
     print(f"A browser window opens: sign in as {who} and allow access. (An 'unverified app' warning is expected.)")
     authorize(load_client(store), scopes, store, args.service)
     print(f"Signed in for {args.service}. The sign-in is kept in Windows Credential Manager.")

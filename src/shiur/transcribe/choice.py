@@ -52,7 +52,10 @@ def has_full_transcript(lesson: Lesson) -> bool:
 
 
 def ratio(db: Database, cfg: TranscribeConfig) -> float:
-    """Seconds of work per second of audio: what this PC actually did last, else the configured guess."""
+    """Seconds of work per second of audio: what this PC actually did last, else the configured guess.
+    With the cloud engine the PC does no work, so the configured waiting time is shown instead."""
+    if cfg.engine == "google":
+        return cfg.google.speed_ratio
     stored = db.meta_get(RATIO_KEY)
     try:
         return float(stored) if stored else cfg.speed_ratio

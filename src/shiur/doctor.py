@@ -22,6 +22,14 @@ def check(cfg: Config, store: SecretStore, which=shutil.which) -> list[tuple[str
                        ("youtube", "shiur auth youtube"), ("gmail", "shiur auth gmail")):
         add(OK if store.get(name) else BAD, f"{name}: " + ("stored" if store.get(name) else f"missing (run `{hint}`)"))
 
+    t = cfg.transcribe
+    add(OK, f"[transcribe] engine: {t.engine}")
+    if t.engine == "google":
+        for label, value in (("project_id", t.google.project_id), ("bucket", t.google.bucket)):
+            add(OK if value else BAD, f"[transcribe.google] {label}: " + ("set" if value else "not set (docs/GO_LIVE.md)"))
+        add(OK if store.get("gcloud") else BAD,
+            "gcloud: " + ("stored" if store.get("gcloud") else "missing (run `shiur auth gcloud`)"))
+
     for name in ("ffmpeg", "ffprobe"):
         add(OK if which(name) else BAD, f"{name}: " + ("found" if which(name) else "not on PATH"))
 
@@ -52,6 +60,42 @@ def check(cfg: Config, store: SecretStore, which=shutil.which) -> list[tuple[str
     free = shutil.disk_usage(cfg.data_dir if cfg.data_dir.exists() else cfg.data_dir.anchor or ".").free
     need = cfg.disk.largest_file_gb * 1e9 * cfg.disk.warn_factor
     add(OK if free >= need else WARN, f"disk: {free / 1e9:.0f} GB free (warning level {need / 1e9:.0f} GB)")
+    return out
+
+
+def check_google(cfg: Config, store: SecretStore, *, transport=None, clock=None) -> list[tuple[str, str]]:
+    """Only when `[transcribe] engine = "google"`: the bucket (it exists, is in the right place, cleans
+    itself up) and one second of silence through Speech-to-Text (the API, billing, model and language)."""
+    import time
+
+    from .context import build_transcriber
+    from .transcribe.gcs import Storage
+    from .youtube.http import UrllibTransport
+
+    if cfg.transcribe.engine != "google":
+        return []
+    g = cfg.transcribe.google
+    out: list[tuple[str, str]] = []
+    try:
+        transcriber = build_transcriber(cfg.transcribe, None, store, transport or UrllibTransport(), clock or time.time)
+    except Exception as exc:  # noqa: BLE001 - every failure is a finding
+        return [(BAD, f"Google Speech: {type(exc).__name__}: {exc}")]
+    try:
+        info = Storage(transcriber.cloud, g.bucket).info()
+        place = str(info.get("location", "")).lower()
+        if place != g.location:
+            out.append((BAD, f"bucket {g.bucket}: it is in {place or 'an unknown place'}, but location is {g.location!r}"))
+        elif not (info.get("lifecycle") or {}).get("rule"):
+            out.append((WARN, f"bucket {g.bucket}: no lifecycle rule (add 'delete after 1 day', docs/GO_LIVE.md)"))
+        else:
+            out.append((OK, f"bucket {g.bucket}: found in {place}, cleans itself up"))
+    except Exception as exc:  # noqa: BLE001
+        out.append((BAD, f"bucket {g.bucket}: {type(exc).__name__}: {exc}"))
+    try:
+        transcriber.ping()
+        out.append((OK, f"Google Speech-to-Text: {g.model} ({g.language}, {g.location}) answered"))
+    except Exception as exc:  # noqa: BLE001
+        out.append((BAD, f"Google Speech-to-Text: {type(exc).__name__}: {exc}"))
     return out
 
 
@@ -108,4 +152,4 @@ def check_online(cfg: Config, store: SecretStore, *, transport=None, llm=None, c
             out.append((OK, f"Gmail: signed in as the bot ({address})"))
     except Exception as exc:  # noqa: BLE001
         out.append((BAD, f"Gmail: {type(exc).__name__}: {exc}"))
-    return out
+    return out + check_google(cfg, store, transport=transport, clock=clock)

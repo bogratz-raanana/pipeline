@@ -47,6 +47,28 @@ def build_fake_context(cfg: Config, clock: Callable[[], float] = time.time) -> C
     )
 
 
+def build_transcriber(tcfg, actions: ActionLog | None = None, store=None, transport=None, clock: Callable[[], float] = time.time):
+    """The speech-to-text engine `[transcribe] engine` names: faster-whisper on this PC (the default),
+    or Google Speech-to-Text in the cloud (needs `shiur auth gcloud`)."""
+    from .errors import PermanentError
+
+    if tcfg.engine != "google":
+        from .transcribe.faster_whisper_local import FasterWhisperTranscriber
+
+        return FasterWhisperTranscriber(tcfg)
+    from .oauth import StoredToken, load_client
+    from .secrets import default_store
+    from .transcribe.google_stt import GoogleSpeechTranscriber
+    from .youtube.http import UrllibTransport
+
+    store = store or default_store()
+    if not store.get("gcloud"):
+        raise PermanentError("not signed in to Google Cloud yet: run `shiur auth gcloud` (docs/GO_LIVE.md)")
+    transport = transport or UrllibTransport()
+    token = StoredToken(load_client(store), store, "gcloud", transport=transport, clock=clock)
+    return GoogleSpeechTranscriber(tcfg, transport, token, actions)
+
+
 def build_real_context(cfg: Config, clock: Callable[[], float] = time.time, llm: LLM | None = None) -> Context:
     """The context for the real steps: a folder playing the phone, the Whisper transcriber, the
     catalog and style guide from `[source]`. YouTube and Gmail are still the fakes (Phase 14), and
@@ -111,4 +133,6 @@ def build_production_context(cfg: Config, clock: Callable[[], float] = time.time
     ctx.mailbox = GmailMailbox(
         StoredToken(oauth_client, store, "gmail", transport=transport, clock=clock), cfg.mail.to, transport=transport,
     )
+    if cfg.transcribe.engine == "google":
+        ctx.transcriber = build_transcriber(cfg.transcribe, ctx.actions, store, transport, clock)
     return ctx

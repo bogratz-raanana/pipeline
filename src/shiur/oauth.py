@@ -34,6 +34,7 @@ YOUTUBE_SCOPES = (
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.force-ssl",
 )
+GCLOUD_SCOPES = ("https://www.googleapis.com/auth/cloud-platform",)  # Speech-to-Text and Cloud Storage
 GMAIL_SCOPES = (
     "https://www.googleapis.com/auth/gmail.send",
     "https://www.googleapis.com/auth/gmail.readonly",
