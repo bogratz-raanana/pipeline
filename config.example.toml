@@ -116,7 +116,10 @@ hour = 8            # local time; nothing is sent during quiet hours
 weekly_weekday = 6
 
 [source]
-# Where the real pipeline reads from. Until the iPhone reader exists, a folder plays the phone.
-device_folder = ""
+# Where the real pipeline reads from: the iPhone on a USB cable, or a folder that plays the phone.
+device = ""            # "iphone" (needs Apple Devices and `uv sync --group phase0`, see docs/GO_LIVE.md section 9),
+                       # "folder", or empty = "folder" when device_folder is set
+phone_udid = ""        # with device = "iphone": only this iPhone (empty = the first one plugged in)
+device_folder = ""     # with device = "folder"
 catalog_path = ""      # catalog.json (rabbis, series, playlists)
 style_guide_path = ""  # STYLE_GUIDE.md, made by tools/build_style_guide.py

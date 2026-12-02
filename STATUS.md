@@ -1,8 +1,13 @@
 # STATUS.md — where the work stopped
 
-Written 2026-12-01. Branch `phase1-skeleton`, pushed up to `00deba9`. Re-check `git status`, `uv run shiur status` and the service before acting. Last full run before the review-page work: 1404 passed; the run after it was still going when this was written (check `uv run pytest`).
+Written 2026-12-02. Branch `phase1-skeleton`, pushed up to `00deba9`. Commit `d17d03f` (Phase 20: corrections + review page) is committed locally but NOT pushed (GitHub kept answering "Connection was reset"; Shalev approved the push, retry it). Re-check `git status`, `uv run shiur status` and the service before acting.
 
-## Built, not committed (Phase 20, details in `PLAN.md`)
+## Built 2026-12-02, not committed: the iPhone reader (Phase 2, `PLAN.md`)
+`ingest/afc_device.py` + `[source] device = "iphone"` + doctor + `tests/test_afc_device.py` + `docs/GO_LIVE.md` section 9. Never run on a real phone: "Apple Mobile Device Service" is STOPPED on this PC, so `tools/spike_afc.py` cannot reach `usbmuxd`. Next: Shalev plugs in the iPhone (unlock, Trust), Apple Devices open, then run the spike (read-only) and the `--copy --limit-mb 300` / resume checks. Shalev chose the USB cable over a cloud-synced folder. Not decided yet: copy `state.db` to the beit midrash PC or start fresh with another `code_prefix`.
+
+Also 2026-12-02, not committed: `shiur pack-setup OUT.zip [--with-state]` / `shiur unpack-setup ZIP [--force]` (`src/shiur/portable.py`, `tests/test_portable.py`, `docs/GO_LIVE.md` section 10) to move the setup to the beit midrash PC: config, catalog, style guide, assets, optionally the database; never the keys; a zip cannot write outside the project. Tried on the real setup (6 files). Shalev has no iPhone and no beit midrash PC at hand right now, so the phone run and the move wait.
+
+## Built and committed locally (`d17d03f`, Phase 20, details in `PLAN.md`)
 Shalev's notes on the dry run of lesson BM-2026-0002 (real Google engine, whole pipeline up to the approval email):
 - **Frame rate:** the lesson keeps the rate it was filmed in, up to 60 (`[edit] fps = 0`, `max_fps = 60`).
 - **Logo layer:** `assets/overlay.png` rebuilt by `tools/build_overlay.py` (round logo left; joint box flush right so the small logo is cut off). Old one: `assets/overlay_before_fix.png`. Preview: `assets/preview_overlay.jpg`. Shalev has seen the preview; the layout matches the frames of the example video he shared (https://youtu.be/L_bLWd6aLio), measured from its public frames.

@@ -132,7 +132,9 @@ class MailConfig:
 class SourceConfig:
     """Where the real pipeline gets its inputs (empty = not set)."""
 
-    device_folder: str = ""  # a folder that plays the phone, until the iPhone reader (Phase 2) exists
+    device: str = ""  # "iphone" (USB cable, Apple's file service), "folder", or empty: "folder" when device_folder is set
+    phone_udid: str = ""  # with device = "iphone": only this iPhone (empty: the first one plugged in)
+    device_folder: str = ""  # a folder that plays the phone (device = "folder")
     catalog_path: str = ""  # catalog.json: rabbis, series, playlists
     style_guide_path: str = ""  # STYLE_GUIDE.md built by tools/build_style_guide.py
 

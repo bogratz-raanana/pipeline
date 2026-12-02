@@ -353,6 +353,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="also make one tiny read-only call to Claude, YouTube and Gmail to prove the keys work")
     p = sub.add_parser("auth", help="sign in to Google once in the browser")
     p.add_argument("service", choices=("youtube", "gmail", "gcloud"))
+    p = sub.add_parser("pack-setup", help="put config.toml, the catalog, assets (and optionally the database) in one zip, to move to another PC")
+    p.add_argument("out", type=Path)
+    p.add_argument("--with-state", action="store_true", help="also the database: lessons, learned titles, the review-page secret")
+    p = sub.add_parser("unpack-setup", help="unpack a zip made by pack-setup into this project folder (and the data folder)")
+    p.add_argument("zip", type=Path)
+    p.add_argument("--force", action="store_true", help="overwrite files that already exist")
     return parser
 
 
@@ -485,7 +491,40 @@ def cmd_auth(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_pack_setup(cfg: Config, args: argparse.Namespace) -> int:
+    from .portable import pack
+
+    config_path = args.config or (Path("config.toml") if Path("config.toml").is_file() else None)
+    report = pack(cfg, config_path, args.out, Path.cwd(), with_state=args.with_state)
+    print(f"Wrote {args.out}: {len(report.packed)} file(s)" + (" and the database." if report.state else "."))
+    for name in report.packed:
+        print(f"  {name}")
+    for line in report.skipped:
+        print(f"  NOT packed: {line}")
+    print("\nThe zip holds private data (addresses, titles" + (", lesson history" if report.state else "")
+          + "): carry it on a USB stick, not by email.")
+    print("Keys and sign-ins do NOT travel. On the new PC run: shiur secrets anthropic, shiur secrets google-client FILE,")
+    print("shiur auth youtube, shiur auth gmail, shiur auth gcloud (if the Google engine is used). Stop the service on this PC first.")
+    return 0
+
+
+def cmd_unpack_setup(cfg: Config, args: argparse.Namespace) -> int:
+    from .portable import unpack
+
+    report = unpack(args.zip, Path.cwd(), cfg.data_dir, force=args.force)
+    for name in report.written:
+        print(f"  wrote {name}")
+    for name in report.kept:
+        print(f"  kept the existing {name} (use --force to replace it)")
+    if report.state:
+        print(f"  database: {report.state} in {cfg.data_dir}")
+    print("\nNext: the secrets (see `shiur pack-setup` output), then `uv run shiur doctor --online`.")
+    return 0
+
+
 COMMANDS = {
+    "pack-setup": cmd_pack_setup,
+    "unpack-setup": cmd_unpack_setup,
     "build-catalog": cmd_build_catalog,
     "doctor": cmd_doctor,
     "secrets": cmd_secrets,

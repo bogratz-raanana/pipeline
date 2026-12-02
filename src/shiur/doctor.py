@@ -42,9 +42,24 @@ def check(cfg: Config, store: SecretStore, which=shutil.which) -> list[tuple[str
     add(OK if m.require_dmarc else BAD, "[mail] require_dmarc: " + ("on" if m.require_dmarc else "OFF: replies would not be authenticated"))
 
     src = cfg.source
+    iphone = src.device == "iphone"
+    if iphone:
+        try:
+            import pymobiledevice3  # noqa: F401
+            from .ingest.afc_device import PyMobileBackend
+
+            add(OK, "[source] device: iphone (USB cable; the iPhone library is installed)")
+            plugged = PyMobileBackend().usb_serials()  # local question to Apple's USB service; no pairing, nothing sent
+            add(OK, f"iPhone plugged in right now: {'yes' if plugged else 'no (or Apple Devices is not installed)'}")
+        except ImportError:
+            add(BAD, "[source] device: iphone, but the iPhone library is missing (run `uv sync --group phase0`)")
+    elif src.device not in ("", "folder"):
+        add(BAD, f'[source] device: "{src.device}" is not "iphone" or "folder"')
     for label, value, must_be_dir in (("[source] device_folder", src.device_folder, True),
                                       ("[source] catalog_path", src.catalog_path, False),
                                       ("[source] style_guide_path", src.style_guide_path, False)):
+        if iphone and must_be_dir:
+            continue  # the cable replaces the folder
         if not value:
             add(WARN if "style" in label else BAD, f"{label}: not set")
         else:

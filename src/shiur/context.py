@@ -90,12 +90,20 @@ def build_real_context(cfg: Config, clock: Callable[[], float] = time.time, llm:
             "(set ANTHROPIC_API_KEY; production setup is Phase 14)"
         )
     src = cfg.source
-    if not src.device_folder or not Path(src.device_folder).is_dir():
-        raise PermanentError("[source] device_folder must be an existing folder (it plays the phone for now)")
+    kind = src.device or ("folder" if src.device_folder else "")
+    if kind not in ("iphone", "folder"):
+        raise PermanentError('[source] device must be "iphone" or "folder" (or leave it empty and set device_folder)')
+    if kind == "folder" and (not src.device_folder or not Path(src.device_folder).is_dir()):
+        raise PermanentError("[source] device_folder must be an existing folder (it plays the phone)")
     if not src.catalog_path or not Path(src.catalog_path).is_file():
         raise PermanentError("[source] catalog_path must be an existing catalog.json")
     ctx = build_fake_context(cfg, clock)
-    ctx.device = FolderDevice(Path(src.device_folder), "FOLDER-DEVICE")
+    if kind == "iphone":
+        from .ingest.afc_device import AfcDevice, PyMobileBackend
+
+        ctx.device = AfcDevice(PyMobileBackend(), src.phone_udid or None)
+    else:
+        ctx.device = FolderDevice(Path(src.device_folder), "FOLDER-DEVICE")
     ctx.transcriber = FasterWhisperTranscriber(cfg.transcribe)
     ctx.llm = llm
     ctx.catalog = load_catalog(Path(src.catalog_path))

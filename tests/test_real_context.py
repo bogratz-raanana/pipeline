@@ -40,6 +40,33 @@ def test_a_complete_setup_builds_the_real_context(tmp_path):
         ctx.db.close()
 
 
+def test_the_cable_needs_no_phone_folder(tmp_path):
+    from shiur.ingest.afc_device import AfcDevice
+
+    catalog = tmp_path / "catalog.json"
+    catalog.write_text('{"rabbis": [], "playlists": [], "series": []}', encoding="utf-8")
+    ctx = build_real_context(make(tmp_path, device="iphone", phone_udid="00008140-001A", catalog_path=str(catalog)),
+                             llm=ScriptedLLM(lambda p: {}))  # built, not called: no phone is asked
+    try:
+        assert isinstance(ctx.device, AfcDevice) and ctx.device.wanted == "00008140-001A"
+    finally:
+        ctx.db.close()
+    with pytest.raises(PermanentError, match='"iphone" or "folder"'):
+        build_real_context(make(tmp_path, device="usb-stick", catalog_path=str(catalog)), llm=ScriptedLLM(lambda p: {}))
+    with pytest.raises(PermanentError, match="device_folder"):
+        build_real_context(make(tmp_path, device="folder", catalog_path=str(catalog)), llm=ScriptedLLM(lambda p: {}))
+
+
+def test_the_doctor_does_not_ask_for_a_folder_when_the_phone_is_on_a_cable(tmp_path):
+    from shiur.doctor import check
+    from shiur.secrets import MemoryStore
+
+    cfg = make(tmp_path, device="iphone")
+    lines = [text for _status, text in check(cfg, MemoryStore(), which=lambda name: name)]
+    assert any("[source] device: iphone" in t for t in lines)
+    assert not any("device_folder" in t for t in lines)
+
+
 def test_the_source_section_is_read_from_the_config_file(tmp_path):
     f = tmp_path / "c.toml"
     f.write_text('[source]\ndevice_folder = "D:/phone"\ncatalog_path = "c.json"\n', encoding="utf-8")

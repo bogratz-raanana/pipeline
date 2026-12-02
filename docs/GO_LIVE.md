@@ -65,5 +65,24 @@ Everything works with the local engine; do this only to use `engine = "google"`.
 To compare the two engines on one lesson: `uv run shiur transcribe "<video>" --engine local` and `--engine google`, then `uv run python tools/compare_transcripts.py <local.json> <google.json>`.
 Note: Hebrew in chirp_3 is Preview (Google may change it); a lesson is sent to Google as audio only, and each piece is deleted from the bucket after use.
 
+## 9. The iPhone on a USB cable  [you]  (Phase 2; built 2026-12-02, never tried on a real phone)
+The reader (`ingest/afc_device.py`) is read-only: it lists `/DCIM`, copies a video from a byte offset, and never writes, renames or deletes anything on the phone.
+1. **Apple's driver:** install the "Apple Devices" app from the Microsoft Store (it brings the USB service the library talks to). Ask before installing it on the beit midrash PC.
+2. `uv sync --group phase0` (installs `pymobiledevice3`; already present on the development PC).
+3. Plug the phone in, unlock it, tap **Trust** and enter its passcode. A locked or untrusted phone is only a toast ("האייפון נעול"); nothing fails.
+4. **First real run:** `uv run python tools/spike_afc.py` (lists the videos and shows the iOS version), then `--copy --limit-mb 300` and again `--copy` (it must resume, not restart), and once with the phone locked. Read the report it saves.
+5. In `config.toml`: `[source] device = "iphone"` (and `phone_udid` to pin one phone). `uv run shiur doctor` should say "iPhone plugged in right now: yes".
+6. Restart the service when no step is running. Then record a short test video, and watch the log: connection, copy, filter.
+Things only the first real run can show: that the file the phone gives is the original (not a re-encoded copy), the copy speed (a 3.6 GB lesson), what a locked phone raises, and how Live Photo clips (short `.MOV` files in `/DCIM`) look to the lesson filter (they should be rejected as "not a lesson").
+
+## 10. Moving to another PC (the beit midrash)  [you]
+1. **Old PC:** stop the service (`schtasks /End /TN ShiurPipeline`) and keep it stopped: two PCs must never read the same mailbox and phone.
+2. **Old PC:** `uv run shiur pack-setup setup.zip` (add `--with-state` to take the database too: lessons, what it learned from your titles, the secret behind the review-page codes; without it the new PC starts empty, so give it another `[lessons] code_prefix`). Carry the zip on a USB stick, not by email: it holds addresses and titles.
+3. **New PC:** install Git, `uv`, FFmpeg (full build with `ffprobe`) and Apple Devices (ask before each install), then `git clone` the repository and `uv sync --group phase0`.
+4. In the project folder: `uv run shiur unpack-setup setup.zip` (it never overwrites what is there without `--force`; the database goes to the data folder only if that PC has none).
+5. The keys and sign-ins do not travel (Windows Credential Manager belongs to that Windows user; use a dedicated user with a password): `uv run shiur secrets anthropic`, `shiur secrets google-client FILE`, `shiur auth youtube`, `shiur auth gmail`, `shiur auth gcloud`.
+6. `uv run shiur doctor --online` until it says Ready, then section 6 (the task at logon, power settings, reboot) and section 9 (the phone).
+The review page is on the web (Netlify), so it needs nothing on the new PC.
+
 ## Not built yet
-The iPhone reader (`ingest/afc_device.py`; needs the Phase 0 spike on the real phone and the Apple Devices app), and `tools/build_catalog.py`.
+`tools/build_catalog.py`.
