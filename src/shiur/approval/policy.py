@@ -42,9 +42,10 @@ _TOKEN_LINE = re.compile(r"קוד אישור\s*:\s*([0-9a-f]{32})(?![0-9a-f])", 
 
 
 def reply_token_in(text: str) -> str | None:
-    """The code the review page writes as the last line of a reply, in lower case (None if there is none)."""
-    found = _TOKEN_LINE.search(normalize(text))
-    return found.group(1).lower() if found else None
+    """The code the review page writes at the end of a reply, in lower case. None unless there is exactly
+    ONE code in the text: two (a quoted older page mail beside a new one) is not something we accept."""
+    found = _TOKEN_LINE.findall(normalize(text))
+    return found[0].lower() if len(found) == 1 else None
 
 
 _COMMENT = re.compile(r"\([^)]*\)")
@@ -163,11 +164,14 @@ def pre_checks(env: Envelope, view: LessonView, cfg: PolicyConfig) -> Outcome | 
         return _clarify("not_awaiting_reply")
     written = strip_quoted(env.body)
     token = reply_token_in(written)
-    if token is not None and any(hmac.compare_digest(token, known) for known in view.reply_tokens):
-        # Made on the review page: a mail written from a link cannot be a threaded reply, so the code that
-        # only OUR email carried says which email it answers (and it must be the latest). The sender and
-        # DMARC checks above are the same as for any reply.
-        if not hmac.compare_digest(token, view.reply_tokens[-1]):
+    if token is not None and env.in_reply_to is None and any(hmac.compare_digest(token, known) for known in view.reply_tokens):
+        # Made on the review page: a mail written from a link is a NEW mail (no In-Reply-To), so the code that
+        # only OUR email carried says which email it answers, and it must be that of the latest email. A mail
+        # that is a threaded reply (for example to the owner's own earlier page mail, with its text quoted)
+        # never takes this road: the thread rules below apply to it. The sender and DMARC checks above are
+        # the same as for any reply. The last entry is "" when the latest email carried no code at all.
+        latest = view.reply_tokens[-1]
+        if not latest or not hmac.compare_digest(token, latest):
             return _clarify("reply_to_older_version")
     else:
         if view.sent_message_ids:

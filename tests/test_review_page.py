@@ -88,6 +88,48 @@ def test_the_code_never_replaces_the_senders_checks():
         "not_awaiting_reply",)
 
 
+def test_an_email_sent_without_a_link_leaves_no_valid_code_behind():
+    """Review finding 1: v1 had a link, v2 went out without one. A page reply made for v1 must not
+    be applied to v2 (its choices, such as "כותרת 2", would mean other titles)."""
+    v = view(reply_tokens=(T1, ""), sent_message_ids=(V1, V2))
+    assert pre_checks_of(page_reply("כותרת 2.\nפרסם.", T1), v).reasons == ("reply_to_older_version",)
+    assert pre_checks_of(env("כותרת 1.", in_reply_to=V2), v) is None  # an ordinary threaded reply still works
+
+
+def test_the_codes_are_kept_one_per_version_even_when_a_version_has_no_link():
+    from types import SimpleNamespace
+
+    from shiur.steps.real_steps import _token_updates
+
+    def review(token):
+        return SimpleNamespace(token=token)
+
+    def lesson(*tokens):
+        return SimpleNamespace(data={"reply_tokens": list(tokens)} if tokens else {})
+
+    assert _token_updates(lesson(), None, 1) == {}  # no review page was ever used
+    assert _token_updates(lesson(), review("a"), 1) == {"reply_tokens": ["a"]}
+    assert _token_updates(lesson("a"), None, 2) == {"reply_tokens": ["a", ""]}
+    assert _token_updates(lesson("a", ""), None, 2) == {"reply_tokens": ["a", ""]}  # a send repeated after a crash
+    assert _token_updates(lesson("a", "b"), review("b"), 2) == {"reply_tokens": ["a", "b"]}
+    assert _token_updates(lesson("a", ""), review("c"), 3) == {"reply_tokens": ["a", "", "c"]}
+    assert _token_updates(lesson("a"), review("c"), 3) == {"reply_tokens": ["a", "", "c"]}  # a missing entry is an email with no link
+
+
+def test_a_threaded_reply_never_takes_the_code_road():
+    """Review finding 2: the owner replies to his OWN earlier page mail (its text and code quoted in a way the
+    quote reader does not recognise). It is a threaded reply, so the thread rules decide, not the code."""
+    v = view(reply_tokens=(T1,), sent_message_ids=(V1,))
+    own_earlier = "<own-page-mail@gmail.com>"
+    quoted_and_current = page_reply("ok\nפרסם.\nקוד אישור: " + T1, T1, in_reply_to=own_earlier)
+    assert pre_checks_of(quoted_and_current, v).reasons == ("not_our_thread",)
+    two_codes = page_reply("כותרת 2.", T1)
+    assert reply_token_in(two_codes.body) == T1  # one code: fine
+    assert reply_token_in(two_codes.body + "\nקוד אישור: " + T2) is None  # two codes: not accepted
+    assert pre_checks_of(page_reply("כותרת 2.\nקוד אישור: " + T2, T1), view(reply_tokens=(T1, T2), sent_message_ids=(V1, V2))) \
+        .reasons == ("not_our_thread",)  # falls back to the thread rules, which a new mail cannot satisfy
+
+
 def test_the_code_is_read_only_when_it_is_exactly_32_hex_characters():
     assert reply_token_in("קוד אישור: " + "A" * 32) == "a" * 32
     assert reply_token_in("קוד אישור: abc") is None and reply_token_in("קוד אישור: " + "a" * 33) is None
@@ -238,3 +280,7 @@ def test_a_title_that_is_too_long_or_empty_is_a_problem_and_a_damaged_link_is_re
     assert run_logic("z.not-a-real-payload", {})["error"] == "damaged"
     assert run_logic("", {})["error"] == "empty"
     assert run_logic("q.abc", {})["error"] == "damaged"
+    # a link edited by someone else: another recipient, extra recipients, a header-looking address, a short code
+    for field, value in (("to", "a@b.org,evil@z.org"), ("to", "a@b.org?cc=evil@z.org"), ("to", "not an address"),
+                         ("token", "abc"), ("token", "G" * 32), ("subject", 5)):
+        assert run_logic(P.encode({**sample(), field: value}), {})["error"] == "damaged", (field, value)

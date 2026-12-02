@@ -275,7 +275,7 @@ def step_ready_for_review(ctx: Context, lesson: Lesson) -> StepResult:
     )
     return StepResult(
         State.AWAITING_REPLY,
-        data_updates={**_sent_updates(ctx, [], message_id), **_token_updates(lesson, review),
+        data_updates={**_sent_updates(ctx, [], message_id), **_token_updates(lesson, review, 1),
                       "subject_title": meta["titles"][0]},
     )
 
@@ -295,12 +295,16 @@ def _review_info(
     )
 
 
-def _token_updates(lesson: Lesson, review: ReviewInfo | None) -> dict:
-    """`reply_tokens`: the code of every approval email sent, oldest first (the last one is the live one)."""
-    if review is None:
-        return {}
+def _token_updates(lesson: Lesson, review: ReviewInfo | None, version: int) -> dict:
+    """`reply_tokens`: one entry per approval email sent (entry N-1 belongs to version N), "" for a version
+    sent without a review link, so the LAST entry is always the code of the latest email and an older
+    code can never pass for it. Setting entry N-1 again (a retried send) changes nothing."""
     known = list(lesson.data.get("reply_tokens", []))
-    return {"reply_tokens": known if review.token in known else [*known, review.token]}
+    if review is None and not known:
+        return {}  # no review page was ever used for this lesson
+    known = known[: version - 1]
+    known += [""] * (version - 1 - len(known))
+    return {"reply_tokens": [*known, review.token if review else ""]}
 
 
 def _sent_updates(ctx: Context, sent: list[str], message_id: str) -> dict:
@@ -450,7 +454,7 @@ def _revision_email(
     return StepResult(
         State.AWAITING_REPLY, artifacts,
         data_updates={
-            "revision": version, **_sent_updates(ctx, sent, message_id), **_token_updates(lesson, review), "revise": {},
+            "revision": version, **_sent_updates(ctx, sent, message_id), **_token_updates(lesson, review, version), "revise": {},
             "publish_held": None, "offered": offered, **extra,
         },
     )

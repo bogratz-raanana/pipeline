@@ -283,10 +283,11 @@
     P = data;
     P.shorts = P.shorts || []; P.playlists = P.playlists || []; P.questions = P.questions || [];
     document.title = "אישור שיעור " + P.code;
-    saveKey = "shiur-review:" + P.code + ":v" + P.version;
+    saveKey = "shiur-review:" + P.code + ":v" + P.version + ":" + P.token.slice(0, 8);  // another link, another memory
     var saved = store(false);
     if (saved && saved.choices) {
       choices = saved.choices; trimMode = saved.trimMode || null; trimNote = saved.trimNote || ""; trimAnswers = saved.trimAnswers || trimAnswers;
+      choices.publish = false;  // publishing is switched on again on every visit, never remembered
     }
     build();
   }, function (err) {

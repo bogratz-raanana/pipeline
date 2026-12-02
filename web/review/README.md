@@ -17,6 +17,19 @@ decisions back as a ready-made reply email.
   email version, and an older version's code is refused.
 - Publishing is never implied: the reply contains `פרסם.` only when the owner switches "לפרסם עכשיו" on.
 
+## Security notes (independent review 2026-12-02)
+
+- The code only ties a reply to its email; it is not a credential. Every reply still needs the owner's address
+  and a DMARC pass, checked before the code. A code is accepted only on a NEW mail (no In-Reply-To), only
+  when exactly one code is in the new text, and only if it is the code of the LATEST approval email (an email
+  sent without a link counts as "no valid code", so an older page reply is refused).
+- Everything from the link is put on the page as text; the video link is limited to youtube.com / youtu.be;
+  the page refuses a link whose code, recipient or subject is not well formed (a crafted link cannot add
+  recipients or headers). Not prevented: a crafted link can still name another single recipient, which is why
+  the address is shown right above the send button. Without the real, current code such a mail does nothing.
+- `_headers` (Netlify) adds `frame-ancestors 'none'`, `X-Frame-Options: DENY`, a CSP header and no-referrer.
+  Choices are remembered per link in this browser only, and "publish" is never remembered.
+
 ## Hosting it
 
 Any static host works (GitHub Pages, Netlify, Cloudflare Pages). Upload this folder as it is, then put the

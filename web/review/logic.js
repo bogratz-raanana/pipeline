@@ -37,9 +37,10 @@
     } catch (e) {
       throw new Error(e && e.message === "browser" ? "browser" : "damaged");
     }
-    if (!data || data.v !== 1 || !data.code || !data.token || !data.to || !Array.isArray(data.titles)) {
-      throw new Error("damaged");
-    }
+    var ok = data && data.v === 1 && typeof data.code === "string" && typeof data.subject === "string" &&
+      /^[0-9a-f]{32}$/.test(String(data.token || "")) && /^[^\s@<>,;:?&=]+@[^\s@<>,;:?&=]+$/.test(String(data.to || "")) &&
+      Array.isArray(data.titles) && data.code;
+    if (!ok) throw new Error("damaged");
     return data;
   }
 
