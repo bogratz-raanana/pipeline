@@ -2,6 +2,9 @@
 
 Written 2026-12-02. Branch `phase1-skeleton`, pushed up to `00deba9`. Commit `d17d03f` (Phase 20: corrections + review page) is committed locally but NOT pushed (GitHub kept answering "Connection was reset"; Shalev approved the push, retry it). Re-check `git status`, `uv run shiur status` and the service before acting.
 
+## Decisions of Shalev, 2026-12-02 (recorded in `PLAN.md`)
+No OneDrive archive (Phase 15) and no subtitles (Phase 17). Shorts: HE will build a separate Shorts system and connect it later, so this project only leaves a doorway: `shiur shorts CODE [--request-only]`, `[shorts] command` in config, `src/shiur/shorts/`, `docs/SHORTS_CONTRACT.md`, `tests/test_shorts.py` (built, not committed; tried read-only on BM-2026-0002's real data, nothing written there).
+
 ## Security review of the review page (2026-12-02), fixes committed (`6f758cb`) and live; the service was restarted with them at 20:31
 An independent reviewer (security-reviewer agent) found: (1) an old version's code could count as the latest when a later email went out without a link: now `reply_tokens` has one entry per version ("" when no link) and the last entry must match; (2) the code worked wherever it stood in the unquoted text: now only on a new mail (no In-Reply-To), exactly one code; (3) a crafted link can name another recipient: link fields are validated (one address, 32-hex code), the recipient is shown above the send button, not fully preventable; (4) clickjacking: new `web/review/_headers` (**Shalev must drag the `web/review` folder to Netlify again for it to take effect**); (5) "publish" is no longer restored from the browser's memory and the memory is per link. Checked in a real Chrome with a booby-trapped link: nothing injected. New tests in `tests/test_review_page.py`.
 

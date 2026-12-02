@@ -353,6 +353,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="also make one tiny read-only call to Claude, YouTube and Gmail to prove the keys work")
     p = sub.add_parser("auth", help="sign in to Google once in the browser")
     p.add_argument("service", choices=("youtube", "gmail", "gcloud"))
+    p = sub.add_parser("shorts", help="hand a finished lesson to the separate Shorts system (or just write its request.json)")
+    p.add_argument("code")
+    p.add_argument("--request-only", action="store_true", help="only write request.json, do not run the command")
     p = sub.add_parser("pack-setup", help="put config.toml, the catalog, assets (and optionally the database) in one zip, to move to another PC")
     p.add_argument("out", type=Path)
     p.add_argument("--with-state", action="store_true", help="also the database: lessons, learned titles, the review-page secret")
@@ -491,6 +494,42 @@ def cmd_auth(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_shorts(cfg: Config, args: argparse.Namespace) -> int:
+    """The doorway for the separate Shorts system: build the request for a finished lesson and, when a
+    `[shorts] command` is set, run it and keep its answer on the lesson. Never changes the lesson's state."""
+    from .metadata.catalog import load_catalog
+    from .shorts.contract import ShortsError
+    from .shorts.external import ExternalShortsProvider, prepare
+    from .shorts.request import build_request
+
+    db = _open_db(cfg)
+    lesson = db.get_lesson(args.code)
+    catalog_path = Path(cfg.source.catalog_path) if cfg.source.catalog_path else None
+    catalog = load_catalog(catalog_path) if catalog_path and catalog_path.is_file() else None
+    request = build_request(cfg, db, lesson, catalog)
+    if args.request_only or not cfg.shorts.command:
+        prepared = prepare(request)
+        if isinstance(prepared, ShortsError):
+            print(f"Error: {prepared.message}")
+            return 1
+        print(f"Wrote {prepared[0]} ({len(request.moments)} suggested moment(s)).")
+        if not args.request_only:
+            print('No [shorts] command is set in config.toml, so nothing was run. Set it to connect the Shorts system, e.g. command = ["python", "D:/shorts/make_shorts.py"].')
+        return 0
+    result = ExternalShortsProvider(cfg.shorts.command, cfg.shorts.timeout_s).generate(request)
+    runs = int((lesson.data.get("shorts") or {}).get("runs", 0)) + 1
+    if isinstance(result, ShortsError):
+        db.set_lesson_data(lesson.code, {"shorts": {"runs": runs, "error": result.message, "clips": []}})
+        print(f"The Shorts system failed: {result.message}")
+        return 1
+    clips = [{"path": str(c.path), "title": c.title, "start": c.start, "end": c.end} for c in result.clips]
+    db.set_lesson_data(lesson.code, {"shorts": {"runs": runs, "error": None, "clips": clips}})
+    print(f"{len(clips)} clip(s):")
+    for c in clips:
+        print(f"  {c['path']}  {c['title']}")
+    return 0
+
+
 def cmd_pack_setup(cfg: Config, args: argparse.Namespace) -> int:
     from .portable import pack
 
@@ -523,6 +562,7 @@ def cmd_unpack_setup(cfg: Config, args: argparse.Namespace) -> int:
 
 
 COMMANDS = {
+    "shorts": cmd_shorts,
     "pack-setup": cmd_pack_setup,
     "unpack-setup": cmd_unpack_setup,
     "build-catalog": cmd_build_catalog,

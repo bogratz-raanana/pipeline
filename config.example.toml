@@ -94,8 +94,13 @@ logo_y = 0.03
 logo_width = 0.12
 logo_opacity = 0.9
 
+[shorts]
+# A separate Shorts system, run by hand with `shiur shorts CODE` (contract: docs/SHORTS_CONTRACT.md).
+# command = ["python", "D:/shorts/make_shorts.py"]   # empty = not connected: the command only writes request.json
+# timeout_s = 1800
+
 [thumbnail]
-mode = "provider"         # "youtube": YouTube keeps the picture it suggests itself, nothing is uploaded or asked about.
+mode = "provider"        # "youtube": YouTube keeps the picture it suggests itself, nothing is uploaded or asked about.
                           # "provider": the thumbnail system (or a plain placeholder) makes one that you approve.
 
 [mail]

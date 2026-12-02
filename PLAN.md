@@ -346,8 +346,8 @@ All phases through 13 use the fakes. Nothing is authorized or deployed before Ph
 - **Goal:** the one-time setup in Section 5, then three real lessons end to end.
 - **Acceptance:** three lessons published correctly from real email replies; a reboot mid-pipeline recovers; the pipeline deletes nothing.
 
-### Phase 15 — OneDrive archive and cleanup (optional, last; Main)
-Built only if you want it after the system has run for a while. Everything above works without it.
+### Phase 15 — OneDrive archive and cleanup (optional, last; Main) — NOT WANTED (Shalev, 2026-12-02: "no need for the archive")
+Built only if you want it after the system has run for a while. Everything above works without it. Kept here for the record; do not build unless he asks again. (The note below still holds if it is ever built: `transcript.json` is never deleted.)
 - **Goal:** copy originals and edited files to the OneDrive folder, verify, and delete the local copies only when verified and the video is approved.
 - **Files:** `archive/onedrive.py`, `archive/cleanup.py`; the `Archiver` interface already exists. A plain-folder archiver (for example an external disk) uses the same interface and is the quick alternative.
 - **First step:** test whether Windows file attributes reliably show "upload finished" on this OneDrive version (Section 6, item 9); if not, use Microsoft Graph or a fixed local retention period instead. Also check the OneDrive storage quota.
@@ -380,8 +380,8 @@ Built only if you want it after the system has run for a while. Everything above
 - **Still to do:** host `web/review/` (Netlify/Cloudflare Pages/GitHub Pages; the page holds no secrets), set `review_page_url`, then try it on a real phone with a real lesson; the review page cannot yet show a revised thumbnail (not needed while the thumbnail is YouTube's); Gmail may rewrite or shorten very long links (this one is about 2.5 KB); the `fps`/overlay/guest changes are only proven on simulated runs and on stills.
 
 ### Phases 17-19 — built on the transcript (designed only, separate future steps)
-- **17 YouTube subtitles:** edited time = raw time − cut start + intro length, only words inside the kept range (from `transcript.json` + `edl.json`), split into lines, uploaded as a caption track (Hebrew RTL). Needs word timestamps (why the format is fixed in Phase 16).
-- **18 Shorts generator:** the AI picks moments from the transcript; cut from the raw recording by word times; 9:16.
+- **17 YouTube subtitles — NOT WANTED (Shalev, 2026-12-02: "no need for subtitles"); do not build unless he asks again.** Design kept for the record: edited time = raw time − cut start + intro length, only words inside the kept range (from `transcript.json` + `edl.json`), split into lines, uploaded as a caption track (Hebrew RTL). Needs word timestamps (why the format is fixed in Phase 16).
+- **18 Shorts generator — Shalev will build a SEPARATE Shorts system and connect it later (2026-12-02); this project only leaves the doorway, BUILT 2026-12-02:** `shorts/contract.py` (versioned request/response, clips accepted only inside `output_dir`), `shorts/external.py` (runs a `[shorts] command` with request.json's path, errors are values), `shorts/request.py` (built from a rendered lesson: both timelines, transcript, raw video, the AI's suggested moments), `shiur shorts CODE [--request-only]`, `docs/SHORTS_CONTRACT.md` (everything the other system needs), `tests/test_shorts.py` (18). Nothing calls it by itself, nothing uploads a clip; the answer is kept on the lesson (`data.shorts`). Open for when the system exists: automatic call after publishing, clips in the approval page, upload as YouTube Shorts. (Original idea, not built here: the AI picks moments from the transcript; cut from the raw recording by word times; 9:16.)
 - **19 Lesson summaries:** from the full transcript, into the description, the email or a page.
 
 ### Later — Second camera (design only)

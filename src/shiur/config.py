@@ -104,6 +104,15 @@ class EditConfig:
     logo_path: str = ""
 
 
+@dataclass(frozen=True)
+class ShortsConfig:
+    # The separate Shorts system (contract: shiur/shorts/contract.py, docs/SHORTS_CONTRACT.md). It is run by
+    # hand with `shiur shorts CODE`; nothing in the pipeline calls it by itself yet. Empty = not connected:
+    # the command then only writes request.json for it to read.
+    command: tuple[str, ...] = ()  # e.g. ["python", "D:/shorts/make_shorts.py"]; gets request.json's path last
+    timeout_s: float = 1800.0
+
+
 THUMBNAIL_MODES = ("youtube", "provider")
 
 
@@ -172,6 +181,7 @@ class Config:
     transcribe: TranscribeConfig = field(default_factory=TranscribeConfig)
     edit: EditConfig = field(default_factory=EditConfig)
     thumbnail: ThumbnailConfig = field(default_factory=ThumbnailConfig)
+    shorts: ShortsConfig = field(default_factory=ShortsConfig)
     mail: MailConfig = field(default_factory=MailConfig)
     digest: DigestConfig = field(default_factory=DigestConfig)
     source: SourceConfig = field(default_factory=SourceConfig)
@@ -211,6 +221,13 @@ def _choice(section: str, name: str, value: object, allowed: tuple[str, ...]) ->
     if value not in allowed:
         raise ValueError(f"[{section}] {name} must be one of {', '.join(allowed)}, not {value!r}")
     return str(value)
+
+
+def _shorts_config(raw: dict) -> ShortsConfig:
+    command = raw.get("command", [])
+    if not isinstance(command, list) or not all(isinstance(x, str) and x for x in command):
+        raise ValueError('[shorts] command must be a list of non-empty strings, e.g. ["python", "make_shorts.py"]')
+    return ShortsConfig(tuple(command), float(raw.get("timeout_s", ShortsConfig().timeout_s)))
 
 
 def _google_config(raw: dict) -> GoogleSpeechConfig:
@@ -309,6 +326,7 @@ def load_config(config_path: Path | None = None, data_dir: Path | None = None) -
         thumbnail=ThumbnailConfig(
             mode=_choice("thumbnail", "mode", raw.get("thumbnail", {}).get("mode", ThumbnailConfig().mode), THUMBNAIL_MODES)
         ),
+        shorts=_shorts_config(raw.get("shorts", {})),
         digest=DigestConfig(**{k: _coerce(getattr(dg, k), dgr.get(k, getattr(dg, k))) for k in dg.__dataclass_fields__}),
         mail=MailConfig(**{k: _coerce(getattr(ml, k), mlr.get(k, getattr(ml, k))) for k in ml.__dataclass_fields__}),
         source=SourceConfig(**{k: str(src.get(k, getattr(sd, k))) for k in sd.__dataclass_fields__}),
