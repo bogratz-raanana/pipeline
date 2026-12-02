@@ -82,8 +82,9 @@ speed_ratio = 0.15    # seconds of waiting per second of video, for the estimate
 [edit]
 width = 1920
 height = 1080
-fps = 30
-encoder = "h264_qsv"      # Intel Quick Sync; falls back to libx264 if it will not start
+fps = 0                   # 0 = keep the recording's own frame rate (60 stays 60); a number forces that rate
+max_fps = 60              # the ceiling when fps = 0
+encoder = "h264_qsv"     # Intel Quick Sync; falls back to libx264 if it will not start
 qsv_quality = 23
 x264_crf = 20
 preset = "medium"
@@ -93,7 +94,12 @@ logo_y = 0.03
 logo_width = 0.12
 logo_opacity = 0.9
 
+[thumbnail]
+mode = "provider"         # "youtube": YouTube keeps the picture it suggests itself, nothing is uploaded or asked about.
+                          # "provider": the thumbnail system (or a plain placeholder) makes one that you approve.
+
 [mail]
+# review_page_url = "https://example.org/review/"   # where web/review/ is hosted (see web/review/README.md); empty = no link in the email
 # Real addresses are set in Phase 14. Replies are obeyed only from `to`, and only when our own
 # receiving server vouches for them (DMARC).
 sender = "bot@shiur.invalid"

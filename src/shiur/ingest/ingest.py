@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 from .. import faults
-from ..capture import CaptureProfile, plan_normalization
+from ..capture import CaptureProfile, plan_normalization, target_for
 from ..context import Context
 from ..errors import DeviceGone, PermanentError, RetryableError
 from ..fsutil import replace_durably, sha256_file
@@ -133,7 +133,8 @@ def step_discovered(ctx: Context, lesson: Lesson) -> StepResult:
         ctx.db.set_recording_profile(row["id"], profile)
         profiles.append(profile)
         artifacts.append(ArtifactSpec("raw", dest, revision=i, sha256=digest))
-    plans = [plan_normalization(p) for p in profiles]
+    edit = ctx.cfg.edit
+    plans = [plan_normalization(p, target_for(p, edit.fps, edit.max_fps)) for p in profiles]
     data = {
         "shooting": [p.label for p in profiles],
         "warnings": sorted({c for plan in plans for c in plan.warnings}),

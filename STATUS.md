@@ -1,32 +1,33 @@
 # STATUS.md — where the work stopped
 
-Written 2026-11-22 for a handoff. The facts below were checked against git and `uv run pytest` (1342 passed) on 2026-11-18/19. Re-check `git status`, `uv run shiur status` and the service before acting. Branch `phase1-skeleton`.
+Written 2026-12-01. Branch `phase1-skeleton`, pushed up to `00deba9`. Re-check `git status`, `uv run shiur status` and the service before acting. Last full run before the review-page work: 1404 passed; the run after it was still going when this was written (check `uv run pytest`).
 
-**Phase 16 (Google Speech-to-Text as a second transcription engine, `[transcribe] engine = "local"|"google"`) is BUILT against a simulated Google (2026-11-25), NOT committed, never tried with the real Google.** Details in `PLAN.md` Phase 16. Google Cloud is set up (project `braided-circuit-514918-u6`, bucket `shiur-stt-sahsah`, `auth gcloud` done, 1 s Recognize works; `config.toml` has `[transcribe.google]` and, since 2026-11-25, `engine = "google"` by Shalev's decision: local is set aside, not removed; the local-vs-Google comparison was stopped and was not finished. The service was restarted that day with this code (1395 tests pass). chirp_3 rejects word timestamps + phrases together, so `use_phrases = false`. Next: the real comparison on the Rav Peretz Einhorn lesson (`shiur transcribe FILE --engine local|google`, `tools/compare_transcripts.py`). Unverified: the chirp_3 price. Shalev's open question: is the Google OAuth app in Testing (sign-ins expire in 7 days) or In production?
+## Built, not committed (Phase 20, details in `PLAN.md`)
+Shalev's notes on the dry run of lesson BM-2026-0002 (real Google engine, whole pipeline up to the approval email):
+- **Frame rate:** the lesson keeps the rate it was filmed in, up to 60 (`[edit] fps = 0`, `max_fps = 60`).
+- **Logo layer:** `assets/overlay.png` rebuilt by `tools/build_overlay.py` (round logo left; joint box flush right so the small logo is cut off). Old one: `assets/overlay_before_fix.png`. Preview: `assets/preview_overlay.jpg`. Shalev has seen the preview; the layout matches the frames of the example video he shared (https://youtu.be/L_bLWd6aLio), measured from its public frames.
+- **Guest rabbis:** a rabbi not in `catalog.json` is a guest: name in every title, playlist `guest_playlist_id` (set in the local `catalog.json` to the "רבנים אורחים" playlist `PLad2SJvie7D4VN48iWKdtDJDMnECN6QA6`). Unknown name: flag `guest_name_unknown`, the owner writes the title.
+- **Thumbnail:** `[thumbnail] mode = "youtube"` in the local `config.toml`: nothing made, shown, uploaded or required.
+- **Unsure trim:** `TrimPlan.proposed_start/end` kept; the review page asks.
+- **Review page:** `web/review/` + `src/shiur/review/payload.py` + `[mail] review_page_url` (empty in `config.toml` until hosted: the email is then as before) + a per-email code `קוד אישור` accepted by `policy.pre_checks` in place of the mail thread. Tested in a real Chrome (phone size, light/dark, clicks, mailto) and with Node against the Python policy. **Not hosted, never used from a phone.**
+- Files changed: see `git status` (src/shiur: approval, capture, config, edit/trim_planner, ingest, llm/prompts/metadata.md, mail, metadata, review (new), service, steps; tests: test_review_page.py (new) and 6 edited; tools/build_overlay.py (new); web/ (new); PLAN.md; config.example.toml).
+- Full suite after all of this: 1418 passed (2026-12-01). The page is hosted on Netlify (https://sweet-haupia-89fecc.netlify.app, the files match `web/review/`; the host adds one HTML comment to index.html), `review_page_url` is set in the local `config.toml`, and the service was restarted with the new code on 2026-12-02 14:52 (`schtasks /End` + `/Run`). The email of BM-2026-0002 was sent before this and has no link or code: a page reply to it would be refused, so the page's first real use is the next lesson.
 
-## Git
-- Pushed: up to `34247af`. Committed, NOT pushed (3 commits): `4b07973` (review fixes), `1558979` (upload-resume fix, edges mode, network wait), `7e0e945` (Phase 16 plan, STATUS).
-- NOT committed: Phase 16 code and tests (`transcribe/silence.py gcloud.py gcs.py google_stt.py`, `errors.py` StillProcessing, `orchestrator.py`, `config.py`, `context.py`, `cli.py`, `oauth.py`, `doctor.py`, `choice.py`, `faster_whisper_local.py`, `config.example.toml`, `docs/GO_LIVE.md`, `tools/compare_transcripts.py`, `tests/fake_google_cloud.py`, `tests/test_silence.py test_google_stt.py test_google_wiring.py test_compare_transcripts.py`).
-- Model split: Claude only. Gemini was tried for a review, hung twice, and Shalev said "drop gemini". Phase 16 has had no independent review yet.
+## Live system
+- BM-2026-0002 ("הרב אוהד תירוש - ספירת העומר המפתח לחירות", 48 min, 60 fps source) is in AWAITING_REPLY: a DRY RUN, Shalev said do not touch it (no reply, no re-cut). Its video was rendered at 30 fps with the old overlay; it stays as it is. Delete its files (`work\BM-2026-0002\`) only if Shalev says. `BM-2026-0001` is REJECTED (its YouTube video deleted; local files kept).
+- Google engine proven end to end on this lesson (about 4 minutes for 49 minutes). Still never run live: publish (title, description, playlist, thumbnail, public).
+- Answers from Shalev 2026-11-26: the Google OAuth app is NOT in Testing; the channel IS phone-verified.
+- The PC network drops several times a day (`getaddrinfo failed`, WinError 10013); the service waits it out.
 
-## Live system (Phase 14, with Shalev)
-- Done: Anthropic key, bot Gmail, Google Cloud OAuth, secrets in Credential Manager, `auth youtube|gmail`, `doctor --online` all OK, `build-catalog` run (13 playlists, 290 titles, 7 rabbis and 3 series added by hand), `STYLE_GUIDE.md` from 244 titles, intro = outro = `assets/intro_el3_3d_cream.mp4`, both logos combined into `assets/overlay.png` (placed like `assets/example.png`). `uv run shiur doctor` says Ready.
-- Local, git-ignored: `config.toml` (`[mail]`, `[source]` with `device_folder = "phone_folder"`, glossary `initial_prompt`, `[trim]` 5/5 min, `[transcribe] mode = "always"`, `[edit]` intro/outro/logo), `catalog.json`, `STYLE_GUIDE.md`, `past_titles.txt`, `assets/`, `phone_folder/`.
-- Task Scheduler task `ShiurPipeline` runs `python -m shiur service --production` at logon (script now passes `--production`). It was running the OLD code (started 2026-11-18 14:35). Restart it after committing: `Stop-ScheduledTask` then `Start-ScheduledTask`, only when no step is running.
-- First real lesson `BM-2026-0001` (Rav Peretz, 48 min) was only a test. 2026-11-25, on Shalev's word ("delete it, it was just a test"): its private YouTube video `eVNkcnvtQZo` was DELETED (it had processed fine, PT48M57S) and the lesson set to REJECTED. Its local files (`work\BM-2026-0001\`: raw video, final.mp4 1.3 GB) are kept; the raw video is the input of the local-vs-Google comparison, so delete them only after it. The live run proved: Claude, Whisper, render with intro/outro/logos, private upload, Gmail send/reply, DMARC, Message-ID/thread handling. Still never run live: publish (title, description, playlist, thumbnail, public).
+## Next, in this order
+1. (done 2026-12-02) host `web/review/`, set `review_page_url`, restart the service.
+2. A new real lesson (guest rabbi, 60 fps, new overlay, review page): check cut questions, title with the rabbi's name, playlist, the page on his phone, the reply, publish.
+3. Commit when Shalev says (nothing above is committed).
 
-## Not tested live / open
-- Fixed 2026-11-25: the privacy guard logged a traceback every minute for a video deleted by hand on YouTube. `youtube/client.py` now raises `errors.VideoNotFound`, and `guard.py` skips such a video and says so once (test in `tests/test_network_down.py`). The service must be restarted to load this fix.
-- Publish step (title, description, playlist, thumbnail, then public). Risks: `thumbnails.set` needs a phone-verified channel; new API projects may keep uploads private until audited. Ask Shalev if the channel is verified.
-- The placeholder thumbnail is a plain blue image; the real thumbnail provider is not built.
-- iPhone reader (`ingest/afc_device.py`, needs the Phase 0 spike and Apple Devices app) not built; a folder plays the phone.
-- Review notes not fixed: duplicate lesson codes across data folders (finding 3, low risk now), expired upload session plus lagging playlist (finding 10), `retrim_done` email text still says chapters were rebuilt for edges lessons, `_learn` runs outside the reply transaction, the "main recording" rule is copied in four places, the per-lesson network-wait count is only in memory.
-- Windows setup left: power settings, reboot test, three supervised lessons (one rejected title, one rejected cut).
-
-## Next, in this order (after Shalev's planned changes)
-1. Shalev's go-ahead, then commit (and push) the uncommitted work, restart the service.
-2. Run the next real lesson (engine local or google, `mode = "always"` or `"edges"`) and check cut, upload, email, reply, publish. Restart the service (`Stop-ScheduledTask` / `Start-ScheduledTask` ShiurPipeline) after the Phase 16 changes are committed and the suite passes; the running one (started 2026-11-24) has no Phase 16 code, which only matters for engine = google.
-3. Update `PLAN.md` for Phase 14 progress.
+## Open / not tested
+- Gmail may rewrite very long links (this one is about 2.5 KB); the plain-text part carries the same link.
+- Review notes not fixed (older): duplicate lesson codes across data folders, expired upload session plus lagging playlist, `_learn` outside the reply transaction, the "main recording" rule copied in four places, per-lesson network-wait count only in memory.
+- Windows setup left: power settings, reboot test, three supervised lessons. iPhone reader not built (`phone_folder` plays the phone). Phase 15 (archive; never delete `transcript.json`) and 17-19 not started. No independent review of Phase 16 or 20 yet (`/code-review`).
 
 ## Rules to remember
-- Never ask Shalev to paste secrets in chat; never print keys. Commit and push only when he asks. Answer in the language he writes (English so far). Questions go at the end of a report.
+- Never ask Shalev to paste secrets in chat; never print keys. Commit and push only when he asks. Answer in the language he writes (Hebrew now). Questions go at the end of a report. Model split for this project: Claude only.

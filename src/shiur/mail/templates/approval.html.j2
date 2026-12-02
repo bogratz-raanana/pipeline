@@ -6,6 +6,10 @@
 
 <p>שלום,</p>
 <p>שיעור חדש מוכן לבדיקה: <bdi>{{ code }}</bdi>{% if version > 1 %}, גרסה <bdi>{{ version }}</bdi>{% endif %}.</p>
+{% if review_url %}
+<p style="margin:18px 0 6px 0;"><a href="{{ review_url }}" style="display:inline-block;background:#6b6e2e;color:#ffffff;text-decoration:none;padding:14px 26px;border-radius:10px;font-weight:bold;font-size:17px;">לאישור ולתיקונים ←</a></p>
+<p style="color:#666;font-size:14px;margin:0 0 14px 0;">הדף מציג את כל הפרטים, ומכין לכם תשובה לשליחה בלחיצה. אפשר גם להשיב למכתב הזה כרגיל.</p>
+{% endif %}
 
 {% if version > 1 %}
 <div style="background:#f3f6ff;border-right:4px solid #5b7bd5;padding:8px 12px;margin:12px 0;">
@@ -35,16 +39,20 @@
 <ol style="padding-right:24px;">{% for title in titles %}<li>{{ title }}</li>{% endfor %}</ol>
 
 <h3>4. תמונה ממוזערת</h3>
-{% if has_thumbnail %}<p><img src="cid:thumbnail" alt="תמונה ממוזערת" style="max-width:100%;border:1px solid #ddd;"></p>
+{% if thumbnail_from_youtube %}<p>התמונה תישאר זו ש-YouTube מציע בעצמו, עד שמערכת התמונות תהיה מוכנה. אין מה לאשר כאן.</p>
+{% else %}{% if has_thumbnail %}<p><img src="cid:thumbnail" alt="תמונה ממוזערת" style="max-width:100%;border:1px solid #ddd;"></p>
 {% else %}<p>עדיין אין תמונה ממוזערת.</p>{% endif %}
-{% if thumbnail_is_placeholder %}<p style="color:#a60;">זו תמונה זמנית, עד שמערכת התמונות תהיה מוכנה.</p>{% endif %}
+{% if thumbnail_is_placeholder %}<p style="color:#a60;">זו תמונה זמנית, עד שמערכת התמונות תהיה מוכנה.</p>{% endif %}{% endif %}
 
-<h3>5. תיאור</h3>
+{% if review_url %}<h3>5. תיאור וקטעי Shorts</h3>
+<p>מוצגים בדף התיקונים.</p>
+{% else %}<h3>5. תיאור</h3>
 <div style="white-space:pre-wrap;background:#fafafa;border:1px solid #eee;padding:8px 12px;">{{ description }}</div>
 
 <h3>6. קטעים ל-Shorts</h3>
 {% if shorts %}<ul>{% for s in shorts %}<li><bdi>{{ s.start | timestamp }}</bdi>–<bdi>{{ s.end | timestamp }}</bdi>{% if s.why %}: {{ s.why }}{% endif %}</li>{% endfor %}</ul>
 {% else %}<p>לא הוצעו קטעים.</p>{% endif %}
+{% endif %}
 
 <h3>7. פרסום</h3>
 <p>הסרטון <strong>פרטי</strong> כרגע, והוא יישאר פרטי עד שתכתבו במפורש ‘פרסם’.</p>

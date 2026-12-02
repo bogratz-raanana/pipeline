@@ -23,6 +23,7 @@ from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescap
 
 from ..approval.apply import ApplyResult
 from ..models import State
+from ..review.payload import build_payload, review_url
 
 _HOLD_REASONS = ("publish_held_pending_regeneration", "publish_held_missing_items", "publish_declined")
 
@@ -61,6 +62,18 @@ class Short:
 
 
 @dataclass(frozen=True)
+class ReviewInfo:
+    """What the review page needs besides the email's own content (see shiur/review/payload.py)."""
+
+    page_url: str
+    token: str  # ties a reply made on the page to THIS email
+    playlists: Mapping[str, str]  # id -> name
+    playlist_id: str | None
+    questions: Sequence[Mapping] = ()
+    needs_name: bool = False  # a guest rabbi whose name is not known: the owner writes the title
+
+
+@dataclass(frozen=True)
 class ApprovalContent:
     code: str
     version: int
@@ -77,10 +90,12 @@ class ApprovalContent:
     warnings: Sequence[str] = ()  # codes from shiur.capture
     thumbnail_path: Path | None = None
     thumbnail_is_placeholder: bool = False
+    thumbnail_from_youtube: bool = False  # YouTube keeps its own suggestion: nothing of ours to show or approve
     revised: Sequence[str] = ()  # items regenerated since the last version
     feedback: Mapping[str, str] = field(default_factory=dict)
     approved_items: Sequence[str] = ()
     publish_held: bool = False
+    review: ReviewInfo | None = None  # set when a review page is configured: the email carries its link
 
 
 def _subject(code: str, title: str) -> str:
@@ -115,6 +130,26 @@ def _body(msg: EmailMessage, kind: str, **values: object) -> None:
     msg.add_alternative(_env.get_template(f"{kind}.html.j2").render(**values), subtype="html")
 
 
+def _review_link(content: ApprovalContent, addresses: Addresses, subject: str) -> str:
+    """The link to the review page, with this lesson's details in it. A reply made there goes to the
+    sender of this email (the bot) under a "Re:" subject that carries the lesson code."""
+    review = content.review
+    texts = _env.get_template("_he.j2").module.warning_texts
+    payload = build_payload(
+        code=content.code, version=content.version, to=addresses.sender, subject=f"Re: {subject}",
+        token=review.token, preview_url=content.preview_url, titles=content.titles,
+        playlists=review.playlists, playlist_id=review.playlist_id, description=content.description,
+        shorts=[{"start": _timestamp(s.start), "end": _timestamp(s.end), "why": s.why} for s in content.shorts],
+        trim_start=_timestamp(content.trim_start) if content.trim_start is not None else None,
+        trim_end=_timestamp(content.trim_end) if content.trim_end is not None else None,
+        notes=[texts.get(w, w) for w in content.warnings], questions=review.questions,
+        thumbnail="youtube" if content.thumbnail_from_youtube else (
+            "placeholder" if content.thumbnail_is_placeholder else "provider"),
+        approved=content.approved_items, revised=content.revised, needs_name=review.needs_name,
+    )
+    return review_url(review.page_url, payload)
+
+
 def compose_approval(
     content: ApprovalContent,
     addresses: Addresses,
@@ -123,9 +158,11 @@ def compose_approval(
     references: Sequence[str] = (),
 ) -> EmailMessage:
     message_id = f"<{content.code}.v{content.version}@{addresses.message_id_domain}>"
-    msg = _new_message(addresses, _subject(content.code, content.subject_title), message_id)
+    subject = _subject(content.code, content.subject_title)
+    msg = _new_message(addresses, subject, message_id)
     _thread(msg, in_reply_to, references)
     has_thumbnail = content.thumbnail_path is not None
+    link = _review_link(content, addresses, subject) if content.review else None
     _body(
         msg,
         "approval",
@@ -143,10 +180,12 @@ def compose_approval(
         warnings=list(content.warnings),
         has_thumbnail=has_thumbnail,
         thumbnail_is_placeholder=content.thumbnail_is_placeholder,
+        thumbnail_from_youtube=content.thumbnail_from_youtube,
         revised=list(content.revised),
         feedback=dict(content.feedback),
         approved_items=list(content.approved_items),
         publish_held=content.publish_held,
+        review_url=link,
     )
     if has_thumbnail:
         path = Path(content.thumbnail_path)

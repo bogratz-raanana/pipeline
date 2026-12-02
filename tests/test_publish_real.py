@@ -57,6 +57,31 @@ def test_details_come_first_and_public_comes_last(rig):  # noqa: F811
     assert seen["thumbnail"].endswith(".png") and seen["history"] == ["private", "public"]
 
 
+def test_with_youtubes_own_thumbnail_nothing_is_made_shown_or_uploaded(rig):  # noqa: F811
+    import dataclasses
+    from shiur.config import ThumbnailConfig
+
+    ctx = rig
+    ctx.cfg = dataclasses.replace(ctx.cfg, thumbnail=ThumbnailConfig(mode="youtube"))
+    _, lesson = to_review(ctx)
+    assert ctx.db.latest_artifact(lesson.id, "thumbnail") is None
+    assert ctx.db.get_lesson(lesson.id).data["offered"]["thumbnail_from_youtube"] is True
+    import email
+    from email import policy
+
+    sent = sorted(ctx.mailbox.outbox.glob("*.eml"), key=lambda p: p.stat().st_mtime)
+    mail = email.message_from_bytes(sent[-1].read_bytes(), policy=policy.default)
+    text = mail.get_body(("plain",)).get_content()
+    assert "ש-YouTube מציע בעצמו" in text and "מצורפת למכתב" not in text
+    assert not [p for p in mail.walk() if p.get_content_maintype() == "image"]  # no picture attached
+
+    ctx.video_host = Recording(ctx.cfg.fake_dir / "videos")
+    ctx.video_host.root.mkdir(parents=True, exist_ok=True)
+    approved = approve(ctx, lesson)
+    step_publish_approved(ctx, approved)
+    assert ctx.video_host.calls == ["details", "playlist", "public"]  # no thumbnail call at all
+
+
 def test_running_it_again_repeats_nothing(rig):  # noqa: F811
     ctx = rig
     _, lesson = to_review(ctx)

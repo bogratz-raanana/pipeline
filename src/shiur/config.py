@@ -87,7 +87,8 @@ class TranscribeConfig:
 class EditConfig:
     width: int = 1920
     height: int = 1080
-    fps: int = 30
+    fps: int = 0  # 0: keep the recording's own frame rate (see max_fps); a number forces that rate
+    max_fps: int = 60  # the ceiling when fps is 0: a 120 fps recording is brought down to this
     encoder: str = "h264_qsv"  # Intel Quick Sync; falls back to libx264 if it will not start
     qsv_quality: int = 23  # lower is better quality, larger file
     x264_crf: int = 20
@@ -103,6 +104,18 @@ class EditConfig:
     logo_path: str = ""
 
 
+THUMBNAIL_MODES = ("youtube", "provider")
+
+
+@dataclass(frozen=True)
+class ThumbnailConfig:
+    # "youtube": nothing is uploaded, YouTube keeps the picture it suggests itself, and the owner has no
+    # thumbnail to approve. "provider": the thumbnail system (or the plain placeholder) makes one that the
+    # owner approves and the pipeline uploads. config.toml of the owner says "youtube" until the
+    # thumbnail system exists; the default stays "provider", which is what the tests and fakes use.
+    mode: str = "provider"
+
+
 @dataclass(frozen=True)
 class MailConfig:
     sender: str = "bot@shiur.invalid"  # real addresses are set in Phase 14
@@ -112,6 +125,7 @@ class MailConfig:
     trusted_authserv: str = ""  # e.g. "mx.google.com"; empty = any server's Authentication-Results
     require_dmarc: bool = True
     reply_poll_s: float = 30.0  # how often the service looks for replies
+    review_page_url: str = ""  # where web/review/index.html is hosted; empty = the email has no link to it
 
 
 @dataclass(frozen=True)
@@ -155,6 +169,7 @@ class Config:
     trim: TrimConfig = field(default_factory=TrimConfig)
     transcribe: TranscribeConfig = field(default_factory=TranscribeConfig)
     edit: EditConfig = field(default_factory=EditConfig)
+    thumbnail: ThumbnailConfig = field(default_factory=ThumbnailConfig)
     mail: MailConfig = field(default_factory=MailConfig)
     digest: DigestConfig = field(default_factory=DigestConfig)
     source: SourceConfig = field(default_factory=SourceConfig)
@@ -288,6 +303,9 @@ def load_config(config_path: Path | None = None, data_dir: Path | None = None) -
         ),
         edit=EditConfig(
             **{k: type(getattr(ed, k))(edt.get(k, getattr(ed, k))) for k in ed.__dataclass_fields__}
+        ),
+        thumbnail=ThumbnailConfig(
+            mode=_choice("thumbnail", "mode", raw.get("thumbnail", {}).get("mode", ThumbnailConfig().mode), THUMBNAIL_MODES)
         ),
         digest=DigestConfig(**{k: _coerce(getattr(dg, k), dgr.get(k, getattr(dg, k))) for k in dg.__dataclass_fields__}),
         mail=MailConfig(**{k: _coerce(getattr(ml, k), mlr.get(k, getattr(ml, k))) for k in ml.__dataclass_fields__}),

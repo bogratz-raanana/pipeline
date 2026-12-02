@@ -93,6 +93,19 @@ def test_ntsc_frame_rates_are_not_a_change_but_59_94_is_halved():
     assert fast.fps_action == "reduce"
 
 
+def test_the_output_keeps_the_recordings_own_frame_rate_unless_fixed():
+    from shiur.capture import output_fps, target_for
+
+    sixty = CaptureProfile.from_ffprobe(probe(fps="60/1"))
+    assert output_fps(sixty.fps) == 60 and output_fps(59.94) == 60 and output_fps(29.97) == 30
+    assert output_fps(120.0) == 60  # the ceiling
+    assert output_fps(120.0, max_fps=50) == 50
+    assert output_fps(60.0, setting=30) == 30  # fixed in config: that rate, whatever the recording
+    plan = plan_normalization(sixty, target_for(sixty))
+    assert plan.fps_action == "none" and capture.FPS_REDUCED not in plan.warnings  # no warning for 60 -> 60
+    assert plan_normalization(sixty, target_for(sixty, setting=30)).fps_action == "reduce"
+
+
 def test_slower_sources_are_raised_to_the_output_rate():
     plan = plan_normalization(CaptureProfile.from_ffprobe(probe(fps="24/1")))
     assert plan.fps_action == "raise" and capture.FPS_RAISED in plan.warnings
@@ -207,9 +220,9 @@ def test_mixed_shooting_settings_each_get_their_own_decisions(ctx):
     plain, heavy, hdr_portrait, vfr_silent = (l.data for l in lessons)
     assert plain["shooting"] == ["1080p30 HEVC SDR"] and plain["warnings"] == [] and plain["work_factor"] == 1.0
     assert heavy["shooting"] == ["4K60 HEVC SDR"] and heavy["work_factor"] == 8.0
-    assert {"heavy_source", "fps_reduced"} <= set(heavy["warnings"])
+    assert "heavy_source" in heavy["warnings"] and "fps_reduced" not in heavy["warnings"]  # 60 stays 60 now
     assert hdr_portrait["shooting"] == ["4K30 HEVC HDR portrait"]
     assert {"hdr_tonemapped", "portrait_padded"} <= set(hdr_portrait["warnings"])
-    assert {"no_audio", "vfr_converted", "fps_reduced"} <= set(vfr_silent["warnings"])
+    assert {"no_audio", "vfr_converted"} <= set(vfr_silent["warnings"]) and "fps_reduced" not in vfr_silent["warnings"]
     # the non-lesson (third recording) is still rejected whatever way it was shot
     assert lessons[2].state == State.REJECTED

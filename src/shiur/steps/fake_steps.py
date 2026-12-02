@@ -12,7 +12,7 @@ from __future__ import annotations
 from email.message import EmailMessage
 
 from .. import faults
-from ..capture import plan_normalization
+from ..capture import plan_normalization, target_for
 from ..context import Context
 from ..errors import PermanentError, RetryableError, StateConflict
 from ..fsutil import atomic_write_text
@@ -30,7 +30,8 @@ def step_discovered(ctx: Context, lesson: Lesson) -> StepResult:
     """Copy the recording. The real step also probes it; here the profile is already stored.
     What the pipeline must do about the way it was shot is recorded on the lesson."""
     profiles = ctx.db.profiles_for(lesson.id)
-    plans = [plan_normalization(p) for p in profiles]
+    edit = ctx.cfg.edit
+    plans = [plan_normalization(p, target_for(p, edit.fps, edit.max_fps)) for p in profiles]
     data = {
         "shooting": [p.label for p in profiles],
         "warnings": sorted({code for plan in plans for code in plan.warnings}),

@@ -105,7 +105,65 @@ def test_good_answer_becomes_checked_metadata():
 def test_ids_outside_the_catalog_are_dropped_and_flagged_not_used():
     md, _ = gen(answer(rabbi_id="r9", series_id="s9", playlist_id="PL-EVIL"))
     assert md.rabbi_id is None and md.series_id is None and md.playlist_id is None
-    assert set(md.flags) == {"rabbi_not_in_catalog", "series_not_in_catalog", "playlist_not_in_catalog"}
+    assert set(md.flags) == {
+        "rabbi_not_in_catalog", "series_not_in_catalog", "playlist_not_in_catalog", "guest_name_unknown",
+    }
+
+
+# ---------------------------------------------------------------- a guest rabbi (not one of the beit midrash's own)
+
+GUEST_CATALOG = parse_catalog({
+    "rabbis": [{"id": "r1", "name": "הרב כהן"}],
+    "playlists": [{"id": "PL-G", "name": "גמרא"}, {"id": "PL-GUEST", "name": "רבנים אורחים"}],
+    "series": [{"id": "s1", "name": "מסכת ברכות", "rabbi_id": "r1", "playlist_id": "PL-G"}],
+    "guest_playlist_id": "PL-GUEST",
+})
+
+
+def gen_guest(raw, **kw):
+    llm = ScriptedLLM(lambda p: raw)
+    md = generate_metadata(TR, 3600.0, GUEST_CATALOG, "# guide", llm, intro_duration=6.0, trim_start=120.0,
+                           trim_end=3500.0, **kw)
+    return md, llm
+
+
+def guest_answer(**over):
+    base = dict(rabbi_id=None, series_id=None, playlist_id="PL-G", playlist_confidence=0.4,
+                guest_rabbi_name="הרב אוהד תירוש")
+    return answer(**{**base, **over})
+
+
+def test_a_guest_rabbis_name_is_put_in_every_title_and_the_guest_playlist_is_chosen():
+    md, llm = gen_guest(guest_answer(titles=["ספירת העומר | טועמיה", "הרב אוהד תירוש - חירות | טועמיה", "מעבדות | טועמיה"]),
+                        recording_name="הרב אוהד תירוש - ספירת העומר")
+    assert md.titles == ("הרב אוהד תירוש - ספירת העומר | טועמיה", "הרב אוהד תירוש - חירות | טועמיה",
+                         "הרב אוהד תירוש - מעבדות | טועמיה")  # added where it was missing, kept where it was there
+    assert md.rabbi_id is None and md.playlist_id == "PL-GUEST"  # the AI's own pick and doubt are overruled
+    assert md.flags == ("guest_rabbi",)
+    assert "PL-GUEST" in llm.prompts[0] and "הרב אוהד תירוש - ספירת העומר" in llm.prompts[0]  # the file name is a hint
+
+
+def test_a_guest_whose_name_is_not_known_is_flagged_so_the_email_asks():
+    md, _ = gen_guest(guest_answer(guest_rabbi_name=None))
+    assert "guest_name_unknown" in md.flags and "guest_rabbi" not in md.flags
+    assert md.playlist_id == "PL-G" and md.titles == ("כותרת א", "כותרת ב", "כותרת ג")  # nothing invented
+
+
+def test_a_name_that_would_make_a_title_too_long_is_flagged_and_the_titles_are_left_alone():
+    long_title = "ח" * 95
+    md, _ = gen_guest(guest_answer(titles=[long_title, "ב" * 90, "ג" * 90]))
+    assert "guest_name_not_in_titles" in md.flags and md.titles[0] == long_title
+    assert md.playlist_id == "PL-GUEST"
+
+
+def test_a_catalog_rabbi_is_not_a_guest_even_if_the_ai_names_one():
+    md, _ = gen_guest(answer(guest_rabbi_name="הרב אוהד תירוש"))  # r1 is the regular rabbi
+    assert md.rabbi_id == "r1" and md.playlist_id == "PL-G" and md.titles[0] == "כותרת א" and md.flags == ()
+
+
+def test_a_catalog_may_not_name_a_guest_playlist_it_does_not_have():
+    with pytest.raises(PermanentError):
+        parse_catalog({"rabbis": [], "playlists": [{"id": "PL-G", "name": "x"}], "series": [], "guest_playlist_id": "PL-X"})
 
 
 def test_playlist_falls_back_to_the_series_playlist_with_a_flag():

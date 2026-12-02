@@ -88,6 +88,26 @@ def test_a_recording_goes_all_the_way_to_the_approval_email(rig):
     assert not (work / "audio.wav").exists()  # the temporary WAV is cleaned up
 
 
+def test_the_render_keeps_the_recordings_frame_rate_and_does_not_warn_about_it(rig, monkeypatch):
+    import dataclasses
+    from shiur.config import TranscribeConfig
+    ctx = rig
+    ctx.cfg = dataclasses.replace(ctx.cfg, transcribe=TranscribeConfig(mode="always"))
+    ctx.ffprobe = lambda path: probe(fps="60/1")
+    seen = []
+    real_fake = render_mod.render
+
+    def spy(edl, sources, plans, has_audio, out, cfg_edit, **kw):
+        seen.append((cfg_edit.fps, plans["A"].fps_action))
+        return real_fake(edl, sources, plans, has_audio, out, cfg_edit, **kw)
+
+    monkeypatch.setattr(render_mod, "render", spy)
+    discover(ctx.db, ctx.device, ctx.clock, stable_seconds=0, recheck_seconds=0, sleep=lambda s: None)
+    Orchestrator(ctx, build_real_steps(), ctx.cfg.retry).run_until_idle()
+    lesson = ctx.db.list_lessons()[0]
+    assert seen == [(60, "none")] and "fps_reduced" not in lesson.data["warnings"]
+
+
 def test_a_rejected_recording_stops_at_the_filter_and_is_moved_aside(rig):
     ctx = rig
     ctx.llm = ScriptedLLM(lambda p: {"is_lesson": False, "confidence": 0.9, "reason_he": "תפילה"})

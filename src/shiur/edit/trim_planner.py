@@ -42,6 +42,10 @@ class TrimPlan:
     trimmed_end: bool
     flags: tuple[str, ...] = ()  # e.g. "low_confidence_start": shown in the approval email
     reason_he: str = ""
+    # Where the AI thought the lesson starts / ends when it was not sure enough to cut there: the owner
+    # is asked about it in the review page instead of the cut being guessed or silently dropped.
+    proposed_start: float | None = None
+    proposed_end: float | None = None
 
     @property
     def trimmed(self) -> bool:
@@ -166,6 +170,7 @@ def plan_trim(
     silences = _silences(_words(transcript), duration_s, cfg.min_silence_s)
     flags: list[str] = []
     start = end = None
+    ask_start = ask_end = None  # the AI's own times, kept when a cut was not made for lack of certainty
     head_s, tail_from = cfg.head_minutes * 60, duration_s - cfg.tail_minutes * 60
     if ai_start is not None and ai_start > head_s:
         flags.append("start_outside_excerpt")  # the AI only saw the first minutes: it cannot know
@@ -176,19 +181,23 @@ def plan_trim(
     if ai_start is not None:
         if start_conf < cfg.min_confidence:
             flags.append("low_confidence_start")
+            ask_start = ai_start
         else:
             start = snap_start(ai_start, silences, cfg)
             if start is None:
                 flags.append("no_pause_near_start")
+                ask_start = ai_start
             elif start < 1.0:
                 start = None  # nothing worth cutting
     if ai_end is not None:
         if end_conf < cfg.min_confidence:
             flags.append("low_confidence_end")
+            ask_end = ai_end
         else:
             end = snap_end(ai_end, silences, cfg)
             if end is None:
                 flags.append("no_pause_near_end")
+                ask_end = ai_end
             elif duration_s - end < 1.0:
                 end = None
 
@@ -196,6 +205,7 @@ def plan_trim(
     if kept_end <= kept_start or (kept_end - kept_start) < cfg.min_keep_fraction * duration_s:
         flags.append("implausible_trim")
         start = end = None
+        ask_start = ask_end = None  # an implausible cut is not worth asking about either
         kept_start, kept_end = 0.0, duration_s
     return TrimPlan(
         start=kept_start,
@@ -204,4 +214,6 @@ def plan_trim(
         trimmed_end=end is not None,
         flags=tuple(flags),
         reason_he=reason_he if (start is not None or end is not None) else "",
+        proposed_start=ask_start,
+        proposed_end=ask_end,
     )

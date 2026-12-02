@@ -319,5 +319,6 @@ def test_every_flag_code_has_hebrew_wording():
     text = (Path(__file__).parent.parent / "src/shiur/mail/templates/_he.j2").read_text(encoding="utf-8")
     codes = ["not_transcribed", "edges_only", "revise_needs_full_transcript", "low_confidence_start", "low_confidence_end", "no_pause_near_start",
              "no_pause_near_end", "implausible_trim", "rabbi_not_in_catalog", "series_not_in_catalog",
-             "playlist_not_in_catalog", "low_confidence_playlist", "playlist_from_series", "playlist_differs_from_series"]
+             "playlist_not_in_catalog", "low_confidence_playlist", "playlist_from_series", "playlist_differs_from_series",
+             "guest_rabbi", "guest_name_unknown", "guest_name_not_in_titles"]
     assert [c for c in codes if f'"{c}":' not in text] == []

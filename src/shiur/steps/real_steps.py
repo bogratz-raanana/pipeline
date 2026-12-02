@@ -15,12 +15,13 @@ PUBLISH_APPROVED -> step_publish_approved (details, playlist, thumbnail, then pu
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from pathlib import Path
 
 from .. import faults
-from ..capture import plan_normalization
+from ..capture import plan_normalization, target_for
 from ..context import Context
 from ..edit import render as render_mod
 from ..edit.edl import Logo, edl_from_trim, read_edl, write_edl
@@ -29,7 +30,8 @@ from ..errors import PermanentError, RetryableError, StateConflict
 from ..fsutil import atomic_write_text
 from ..ingest.ingest import step_discovered
 from ..filter.classify import step_copied
-from ..mail.compose import Addresses, ApprovalContent, Short, compose_approval
+from ..mail.compose import Addresses, ApprovalContent, ReviewInfo, Short, compose_approval
+from ..review.payload import install_secret, reply_token, trim_questions
 from ..metadata.generate import Metadata, generate_metadata
 from ..models import ArtifactSpec, Lesson, State, StepResult
 from ..thumbnail.contract import ThumbnailError, ThumbnailRequest
@@ -50,6 +52,14 @@ def _main(ctx: Context, lesson: Lesson):
         raise PermanentError(f"{lesson.code}: no probed recording")
     i = max(range(len(profiles)), key=lambda k: profiles[k].duration)
     return _work(ctx, lesson) / "raw" / Path(rows[i]["phone_path"]).name, profiles[i]
+
+
+def _recording_name(ctx: Context, lesson: Lesson) -> str | None:
+    """The main recording's file name without its extension: a hint for the AI (a visiting rabbi's name)."""
+    try:
+        return _main(ctx, lesson)[0].stem
+    except PermanentError:
+        return None
 
 
 def step_transcribed(ctx: Context, lesson: Lesson) -> StepResult:
@@ -77,6 +87,7 @@ def step_transcribed(ctx: Context, lesson: Lesson) -> StepResult:
         "start": plan.start, "end": plan.end, "duration": profile.duration,
         "trimmed_start": plan.trimmed_start, "trimmed_end": plan.trimmed_end,
         "flags": list(plan.flags), "reason_he": plan.reason_he,
+        "proposed_start": plan.proposed_start, "proposed_end": plan.proposed_end,
     }
     revision = int(retrim["version"]) if retrim else 1
     return StepResult(State.TRIM_PLANNED, [ArtifactSpec("edl", path, revision=revision)], data_updates={"trim": trim})
@@ -87,9 +98,11 @@ def step_trim_planned(ctx: Context, lesson: Lesson) -> StepResult:
     work = _work(ctx, lesson)
     raw, profile = _main(ctx, lesson)
     out = work / "final.mp4"
+    edit = ctx.cfg.edit
+    target = target_for(profile, edit.fps, edit.max_fps)  # the recording's own frame rate unless fixed in config
     result = render_mod.render(
-        read_edl(work / "edl.json"), {"A": raw}, {"A": plan_normalization(profile)},
-        {"A": profile.has_audio}, out, ctx.cfg.edit,
+        read_edl(work / "edl.json"), {"A": raw}, {"A": plan_normalization(profile, target)},
+        {"A": profile.has_audio}, out, dataclasses.replace(edit, fps=target.fps),
     )
     faults.crash_point("after_effect")
     return StepResult(
@@ -142,26 +155,31 @@ def step_uploaded_private(ctx: Context, lesson: Lesson) -> StepResult:
         meta = generate_metadata(
             transcript, trim["duration"], ctx.catalog, ctx.style_guide, ctx.llm,
             intro_duration=float(lesson.data.get("intro_duration", 0.0)),
-            trim_start=trim["start"], trim_end=trim["end"],
+            trim_start=trim["start"], trim_end=trim["end"], recording_name=_recording_name(ctx, lesson),
         )
     metadata_path = work / "metadata.json"
     atomic_write_text(metadata_path, json.dumps(_meta_json(meta), ensure_ascii=False, indent=2))
 
-    request = ThumbnailRequest(
-        request_id=f"{lesson.code}-r1", lesson_code=lesson.code, video_path=str(work / "final.mp4"),
-        transcript_path=None if skipped else str(work / "transcript.json"),
-        rabbi=ctx.catalog.rabbis.get(meta.rabbi_id or "") if ctx.catalog else None,
-        series=ctx.catalog.series[meta.series_id].name if ctx.catalog and meta.series_id else None,
-        output_dir=str(work / "thumbnail"),
-    )
-    provider = ctx.thumbnails or PlaceholderThumbnailProvider()
-    result = provider.generate(request)
-    placeholder = ctx.thumbnails is None
-    if isinstance(result, ThumbnailError):  # never block the lesson: carry on with the placeholder
-        result = PlaceholderThumbnailProvider().generate(request)
-        placeholder = True
-        if isinstance(result, ThumbnailError):
-            raise PermanentError(f"no thumbnail could be made: {result.message}")
+    artifacts = [ArtifactSpec("metadata", metadata_path)]
+    placeholder = False
+    from_youtube = ctx.cfg.thumbnail.mode == "youtube"  # YouTube keeps its own suggestion: nothing to make or approve
+    if not from_youtube:
+        request = ThumbnailRequest(
+            request_id=f"{lesson.code}-r1", lesson_code=lesson.code, video_path=str(work / "final.mp4"),
+            transcript_path=None if skipped else str(work / "transcript.json"),
+            rabbi=ctx.catalog.rabbis.get(meta.rabbi_id or "") if ctx.catalog else None,
+            series=ctx.catalog.series[meta.series_id].name if ctx.catalog and meta.series_id else None,
+            output_dir=str(work / "thumbnail"),
+        )
+        provider = ctx.thumbnails or PlaceholderThumbnailProvider()
+        result = provider.generate(request)
+        placeholder = ctx.thumbnails is None
+        if isinstance(result, ThumbnailError):  # never block the lesson: carry on with the placeholder
+            result = PlaceholderThumbnailProvider().generate(request)
+            placeholder = True
+            if isinstance(result, ThumbnailError):
+                raise PermanentError(f"no thumbnail could be made: {result.message}")
+        artifacts.append(ArtifactSpec("thumbnail", result.path))
     faults.crash_point("after_effect")
     offered = {
         "titles": list(meta.titles),
@@ -170,12 +188,9 @@ def step_uploaded_private(ctx: Context, lesson: Lesson) -> StepResult:
         "playlist_hints": _playlist_hints(ctx.catalog),
         "flags": list(meta.flags),
         "thumbnail_is_placeholder": placeholder,
+        "thumbnail_from_youtube": from_youtube,
     }
-    return StepResult(
-        State.READY_FOR_REVIEW,
-        [ArtifactSpec("metadata", metadata_path), ArtifactSpec("thumbnail", result.path)],
-        data_updates={"offered": offered},
-    )
+    return StepResult(State.READY_FOR_REVIEW, artifacts, data_updates={"offered": offered})
 
 
 def _uploaded_again(ctx: Context, lesson: Lesson) -> StepResult:
@@ -193,7 +208,7 @@ def _uploaded_again(ctx: Context, lesson: Lesson) -> StepResult:
         new = _meta_json(generate_metadata(
             transcript, trim["duration"], ctx.catalog, ctx.style_guide, ctx.llm,
             intro_duration=float(lesson.data.get("intro_duration", 0.0)),
-            trim_start=trim["start"], trim_end=trim["end"],
+            trim_start=trim["start"], trim_end=trim["end"], recording_name=_recording_name(ctx, lesson),
         ))
         old.update(description=new["description"], chapters=new["chapters"], shorts=new["shorts"])
     atomic_write_text(work / "metadata.json", json.dumps(old, ensure_ascii=False, indent=2))
@@ -246,7 +261,10 @@ def step_ready_for_review(ctx: Context, lesson: Lesson) -> StepResult:
         warnings=[*lesson.data.get("warnings", []), *trim["flags"], *offered["flags"]],
         thumbnail_path=Path(first_thumb["path"]) if first_thumb else None,
         thumbnail_is_placeholder=bool(offered.get("thumbnail_is_placeholder")),
+        thumbnail_from_youtube=bool(offered.get("thumbnail_from_youtube")),
     )
+    review = _review_info(ctx, lesson, 1, meta["playlist_id"], trim, offered["flags"])
+    content = dataclasses.replace(content, review=review)
     m = ctx.cfg.mail
     msg = compose_approval(content, Addresses(m.sender, m.to, m.message_id_domain))
     message_id = msg["Message-ID"]
@@ -257,8 +275,32 @@ def step_ready_for_review(ctx: Context, lesson: Lesson) -> StepResult:
     )
     return StepResult(
         State.AWAITING_REPLY,
-        data_updates={**_sent_updates(ctx, [], message_id), "subject_title": meta["titles"][0]},
+        data_updates={**_sent_updates(ctx, [], message_id), **_token_updates(lesson, review),
+                      "subject_title": meta["titles"][0]},
     )
+
+
+def _review_info(
+    ctx: Context, lesson: Lesson, version: int, playlist_id: str | None, trim: dict, flags,
+) -> ReviewInfo | None:
+    """The review page's share of an approval email, or None when no page is configured."""
+    page = ctx.cfg.mail.review_page_url
+    if not page:
+        return None
+    token = reply_token(install_secret(ctx.db), lesson.code, version)
+    offered = lesson.data.get("offered", {})
+    return ReviewInfo(
+        page_url=page, token=token, playlists=dict(offered.get("playlists", {})), playlist_id=playlist_id,
+        questions=trim_questions(trim), needs_name="guest_name_unknown" in flags,
+    )
+
+
+def _token_updates(lesson: Lesson, review: ReviewInfo | None) -> dict:
+    """`reply_tokens`: the code of every approval email sent, oldest first (the last one is the live one)."""
+    if review is None:
+        return {}
+    known = list(lesson.data.get("reply_tokens", []))
+    return {"reply_tokens": known if review.token in known else [*known, review.token]}
 
 
 def _sent_updates(ctx: Context, sent: list[str], message_id: str) -> dict:
@@ -326,7 +368,7 @@ def _revision_email(
             fresh = generate_metadata(
                 transcript, trim["duration"], ctx.catalog, ctx.style_guide, ctx.llm,
                 intro_duration=float(lesson.data.get("intro_duration", 0.0)),
-                trim_start=trim["start"], trim_end=trim["end"],
+                trim_start=trim["start"], trim_end=trim["end"], recording_name=_recording_name(ctx, lesson),
                 feedback={i: revise[i] for i in wanted},
                 previous={"titles": old["titles"], "description": old["description"],
                           "playlist_id": old["playlist_id"]},
@@ -350,7 +392,7 @@ def _revision_email(
     artifacts = [ArtifactSpec("metadata", work / f"metadata.v{version}.json", revision=version)]
 
     thumb_path = None
-    if "thumbnail" in revise:
+    if "thumbnail" in revise and not offered.get("thumbnail_from_youtube"):
         catalog = ctx.catalog
         request = ThumbnailRequest(
             request_id=f"{lesson.code}-r{version}", lesson_code=lesson.code, video_path=str(work / "final.mp4"),
@@ -387,10 +429,13 @@ def _revision_email(
                   *(["previous_video_private"] if lesson.data.get("previous_video_ids") else [])],
         thumbnail_path=thumb_path or (Path(latest_thumb["path"]) if latest_thumb else None),
         thumbnail_is_placeholder=bool(offered.get("thumbnail_is_placeholder")),
+        thumbnail_from_youtube=bool(offered.get("thumbnail_from_youtube")),
         revised=[i for i in ("title", "description", "shorts", "playlist", "thumbnail", "trim") if i in revise],
         feedback=revise, approved_items=[k for k in dict(lesson.data.get("approved", {}))],
         publish_held=bool(lesson.data.get("publish_held")),
     )
+    review = _review_info(ctx, lesson, version, merged["playlist_id"], trim, merged["flags"])
+    content = dataclasses.replace(content, review=review)
     m = ctx.cfg.mail
     msg = compose_approval(
         content, Addresses(m.sender, m.to, m.message_id_domain),
@@ -405,7 +450,7 @@ def _revision_email(
     return StepResult(
         State.AWAITING_REPLY, artifacts,
         data_updates={
-            "revision": version, **_sent_updates(ctx, sent, message_id), "revise": {},
+            "revision": version, **_sent_updates(ctx, sent, message_id), **_token_updates(lesson, review), "revise": {},
             "publish_held": None, "offered": offered, **extra,
         },
     )
@@ -428,8 +473,9 @@ def step_publish_approved(ctx: Context, lesson: Lesson) -> StepResult:
         raise PermanentError(f"{lesson.code}: no approved title or playlist to publish with")
     work = _work(ctx, fresh)
     description = _read_json(work / "metadata.json")["description"]
-    thumb = ctx.db.latest_artifact(fresh.id, "thumbnail")
-    if thumb is None:
+    from_youtube = bool(fresh.data.get("offered", {}).get("thumbnail_from_youtube"))  # nothing of ours to upload
+    thumb = None if from_youtube else ctx.db.latest_artifact(fresh.id, "thumbnail")
+    if thumb is None and not from_youtube:
         raise PermanentError(f"{lesson.code}: no thumbnail to publish with")
     host = ctx.video_host
 
@@ -441,8 +487,9 @@ def step_publish_approved(ctx: Context, lesson: Lesson) -> StepResult:
          lambda: host.update_metadata(video_id, fresh.chosen_title, description) or True)
     once(f"playlist:{lesson.code}:{video_id}:{fresh.playlist_id}", "playlist",
          lambda: host.add_to_playlist(video_id, fresh.playlist_id))
-    once(f"thumbnail:{lesson.code}:{video_id}:{thumb['sha256'][:12]}", "thumbnail",
-         lambda: host.set_thumbnail(video_id, Path(thumb["path"])) or True)
+    if thumb is not None:
+        once(f"thumbnail:{lesson.code}:{video_id}:{thumb['sha256'][:12]}", "thumbnail",
+             lambda: host.set_thumbnail(video_id, Path(thumb["path"])) or True)
     # "Public" is deliberately NOT in the action log: a record from an earlier publication (before a
     # cancel) must never suppress a later one. The remote state is read every time.
     if host.privacy(video_id) != "public":

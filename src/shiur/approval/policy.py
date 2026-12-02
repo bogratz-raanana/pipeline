@@ -16,6 +16,7 @@ every cross-check against the actual words of the reply. Principles:
 
 from __future__ import annotations
 
+import hmac
 import re
 from dataclasses import dataclass, field
 from email.utils import getaddresses
@@ -36,6 +37,15 @@ from .text import (
 
 # Items that must be explicitly approved (now or earlier) before a video can go public.
 REQUIRED_FOR_PUBLISH = ("title", "playlist", "thumbnail")
+
+_TOKEN_LINE = re.compile(r"קוד אישור\s*:\s*([0-9a-f]{32})(?![0-9a-f])", re.IGNORECASE)
+
+
+def reply_token_in(text: str) -> str | None:
+    """The code the review page writes as the last line of a reply, in lower case (None if there is none)."""
+    found = _TOKEN_LINE.search(normalize(text))
+    return found.group(1).lower() if found else None
+
 
 _COMMENT = re.compile(r"\([^)]*\)")
 _AUTH_RESULT = re.compile(r"(\w+)\s*=\s*(\w+)(.*)$")
@@ -73,6 +83,7 @@ class PolicyConfig:
     trusted_authserv: str | None = None  # e.g. "mx.google.com": results from anyone else are refused
     require_alignment: bool = True  # the DMARC result must be about the sender's own domain
     hold_publish_when_rejections: bool = True  # "Thumbnail no. Publish." waits for the new thumbnail
+    required_items: tuple[str, ...] = REQUIRED_FOR_PUBLISH  # without a thumbnail of ours there is none to approve
 
 
 @dataclass(frozen=True)
@@ -87,6 +98,7 @@ class LessonView:
     sent_message_ids: tuple[str, ...] = ()  # our approval emails, oldest first
     thread_id: str | None = None  # the mail thread our emails belong to, if known
     approved_items: frozenset[str] = frozenset()
+    reply_tokens: tuple[str, ...] = ()  # codes of our approval emails that carry a review-page link, oldest first
 
 
 @dataclass(frozen=True)
@@ -149,15 +161,24 @@ def pre_checks(env: Envelope, view: LessonView, cfg: PolicyConfig) -> Outcome | 
         return _ignore("failed_authentication")
     if view.state != State.AWAITING_REPLY:
         return _clarify("not_awaiting_reply")
-    if view.sent_message_ids:
-        # A reply must say which of OUR emails it answers, and it must be the latest one.
-        if env.in_reply_to is None or env.in_reply_to not in view.sent_message_ids:
-            return _clarify("not_our_thread")
-        if env.in_reply_to != view.sent_message_ids[-1]:
+    written = strip_quoted(env.body)
+    token = reply_token_in(written)
+    if token is not None and any(hmac.compare_digest(token, known) for known in view.reply_tokens):
+        # Made on the review page: a mail written from a link cannot be a threaded reply, so the code that
+        # only OUR email carried says which email it answers (and it must be the latest). The sender and
+        # DMARC checks above are the same as for any reply.
+        if not hmac.compare_digest(token, view.reply_tokens[-1]):
             return _clarify("reply_to_older_version")
-    if view.thread_id is not None and env.thread_id != view.thread_id:
-        return _clarify("not_our_thread")
-    if not strip_quoted(env.body):
+    else:
+        if view.sent_message_ids:
+            # A reply must say which of OUR emails it answers, and it must be the latest one.
+            if env.in_reply_to is None or env.in_reply_to not in view.sent_message_ids:
+                return _clarify("not_our_thread")
+            if env.in_reply_to != view.sent_message_ids[-1]:
+                return _clarify("reply_to_older_version")
+        if view.thread_id is not None and env.thread_id != view.thread_id:
+            return _clarify("not_our_thread")
+    if not written:
         return _clarify("empty_reply")
     return None
 
@@ -294,7 +315,7 @@ def decide(
         if not says_publish_in_words or not INSTRUCTION_RE.search(d.publish_quote):
             return _clarify("publish_unconfirmed")
         approved_after = (set(view.approved_items) | approved_now) - rejected_now
-        missing = tuple(i for i in REQUIRED_FOR_PUBLISH if i not in approved_after)
+        missing = tuple(i for i in cfg.required_items if i not in approved_after)
         if rejected_now and cfg.hold_publish_when_rejections:
             reasons.append("publish_held_pending_regeneration")
             actions.append(Action("hold_publish"))

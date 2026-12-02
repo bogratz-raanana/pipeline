@@ -30,6 +30,7 @@ def view_of(lesson: Lesson) -> LessonView:
         sent_message_ids=tuple(lesson.data.get("sent_message_ids", ())),
         thread_id=lesson.data.get("thread_id"),
         approved_items=frozenset(k for k, v in lesson.data.get("approved", {}).items() if v),
+        reply_tokens=tuple(lesson.data.get("reply_tokens", ())),
     )
 
 

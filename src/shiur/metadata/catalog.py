@@ -5,7 +5,8 @@ AI, decides what is valid: an id that is not in the catalog never reaches YouTub
 
     {"rabbis":    [{"id": "r1", "name": "..."}],
      "playlists": [{"id": "PL...", "name": "..."}],
-     "series":    [{"id": "s1", "name": "...", "rabbi_id": "r1", "playlist_id": "PL..."}]}
+     "series":    [{"id": "s1", "name": "...", "rabbi_id": "r1", "playlist_id": "PL..."}],
+     "guest_playlist_id": "PL..."}     (optional: the playlist of visiting rabbis, who are not in "rabbis")
 """
 
 from __future__ import annotations
@@ -30,12 +31,17 @@ class Catalog:
     rabbis: dict[str, str]
     playlists: dict[str, str]
     series: dict[str, Series]
+    guest_playlist_id: str | None = None  # where the lessons of visiting rabbis (not in `rabbis`) go
 
     def describe(self) -> str:
         """The catalog as text for the prompt."""
         def block(title: str, rows: list[str]) -> str:
             return f"{title}:\n" + ("\n".join(rows) if rows else "(none)")
 
+        guest = (
+            [f"Playlist of guest rabbis (a rabbi who is not in the list above): {self.guest_playlist_id}"]
+            if self.guest_playlist_id else []
+        )
         return "\n\n".join(
             [
                 block("Rabbis (id: name)", [f"{i}: {n}" for i, n in self.rabbis.items()]),
@@ -44,6 +50,7 @@ class Catalog:
                     "Series (id: name; rabbi; playlist)",
                     [f"{s.id}: {s.name}; {s.rabbi_id or '-'}; {s.playlist_id or '-'}" for s in self.series.values()],
                 ),
+                *guest,
             ]
         )
 
@@ -72,7 +79,10 @@ def parse_catalog(raw: object) -> Catalog:
         if s.playlist_id is not None and s.playlist_id not in playlists:
             raise PermanentError(f"catalog: series {s.id} names an unknown playlist {s.playlist_id}")
         series[s.id] = s
-    return Catalog(rabbis, playlists, series)
+    guest = raw.get("guest_playlist_id")
+    if guest is not None and guest not in playlists:
+        raise PermanentError(f"catalog: guest_playlist_id {guest!r} is not one of the playlists")
+    return Catalog(rabbis, playlists, series, guest)
 
 
 def load_catalog(path: Path) -> Catalog:

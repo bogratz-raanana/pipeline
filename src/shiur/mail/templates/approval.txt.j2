@@ -2,7 +2,11 @@
 
 שלום,
 שיעור חדש מוכן לבדיקה: {{ code }}{% if version > 1 %}, גרסה {{ version }}{% endif %}.
-{% if version > 1 %}
+{% if review_url %}
+לאישור ולתיקונים (דף עם כל הפרטים, שמכין לכם תשובה לשליחה בלחיצה):
+{{ review_url }}
+(אפשר גם להשיב למכתב הזה כרגיל.)
+{% endif %}{% if version > 1 %}
 מה השתנה בגרסה זו:
 {% for item in revised %}- הוכנה גרסה חדשה של {{ he.item_names[item] }}{% if feedback.get(item) %} (לפי ההערה: {{ feedback[item] }}){% endif %}.
 {% endfor %}{% if approved_items %}כבר אושרו: {% for item in approved_items %}{{ he.item_names[item] }}{% if not loop.last %}, {% endif %}{% endfor %}.
@@ -22,15 +26,17 @@
 {% for title in titles %}{{ loop.index }}. {{ title }}
 {% endfor %}
 4. תמונה ממוזערת
-{% if has_thumbnail %}(מצורפת למכתב){% else %}עדיין אין תמונה ממוזערת.{% endif %}{% if thumbnail_is_placeholder %} זו תמונה זמנית, עד שמערכת התמונות תהיה מוכנה.{% endif %}{{ "" }}
+{% if thumbnail_from_youtube %}התמונה תישאר זו ש-YouTube מציע בעצמו, עד שמערכת התמונות תהיה מוכנה. אין מה לאשר כאן.{% else %}{% if has_thumbnail %}(מצורפת למכתב){% else %}עדיין אין תמונה ממוזערת.{% endif %}{% if thumbnail_is_placeholder %} זו תמונה זמנית, עד שמערכת התמונות תהיה מוכנה.{% endif %}{% endif %}{{ "" }}
 
-5. תיאור
+{% if review_url %}5. תיאור וקטעי Shorts
+מוצגים בדף התיקונים.
+{% else %}5. תיאור
 {{ description }}
 
 6. קטעים ל-Shorts
 {% if shorts %}{% for s in shorts %}- {{ s.start | timestamp }}–{{ s.end | timestamp }}{% if s.why %}: {{ s.why }}{% endif %}{{ "" }}
 {% endfor %}{% else %}לא הוצעו קטעים.
-{% endif %}
+{% endif %}{% endif %}
 7. פרסום
 הסרטון פרטי כרגע, והוא יישאר פרטי עד שתכתבו במפורש ‘פרסם’.
 

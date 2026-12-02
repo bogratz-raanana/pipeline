@@ -213,6 +213,18 @@ class OutputTarget:
     fps: int = 30
 
 
+def output_fps(source_fps: float, setting: int = 0, max_fps: int = 60) -> int:
+    """The frame rate of the finished video: `setting` when the owner fixed one, otherwise the
+    recording's own rate (59.94 becomes 60), never above `max_fps`."""
+    if setting > 0:
+        return setting
+    return max(1, min(round(source_fps), max_fps))
+
+
+def target_for(profile: CaptureProfile, setting: int = 0, max_fps: int = 60) -> OutputTarget:
+    return OutputTarget(fps=output_fps(profile.fps, setting, max_fps))
+
+
 @dataclass(frozen=True)
 class NormalizationPlan:
     """What must happen to bring one recording to the output format."""

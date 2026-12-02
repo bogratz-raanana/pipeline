@@ -16,7 +16,7 @@ from shiur.edit.trim_planner import TrimPlan
 from shiur.errors import PermanentError, RetryableError
 from test_capture import probe
 
-CFG = EditConfig()
+CFG = EditConfig(fps=30)  # the render itself always gets a concrete rate (the step resolves 0 before)
 
 
 def plan_for(**kw):

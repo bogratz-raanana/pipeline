@@ -66,12 +66,14 @@ def _reply_poller(cfg: Config, ctx: Context, quiet: Callable[[], bool]):
         return None
     from .approval.interpreter import ReplyInterpreter
     from .approval.poller import ReplyPoller
-    from .approval.policy import PolicyConfig
+    from .approval.policy import REQUIRED_FOR_PUBLISH, PolicyConfig
 
     m = cfg.mail
+    required = REQUIRED_FOR_PUBLISH if cfg.thumbnail.mode == "provider" else tuple(
+        i for i in REQUIRED_FOR_PUBLISH if i != "thumbnail")  # YouTube's own thumbnail: nothing of ours to approve
     policy = PolicyConfig(
         owner_addresses=frozenset({m.to.lower()}), require_dmarc=m.require_dmarc,
-        trusted_authserv=m.trusted_authserv or None,
+        trusted_authserv=m.trusted_authserv or None, required_items=required,
     )
     return ReplyPoller(
         ctx, ReplyInterpreter(ctx.llm), policy, Addresses(m.sender, m.to, m.message_id_domain),

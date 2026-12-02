@@ -23,6 +23,7 @@ from .chapters import Chapter, build_chapters, chapters_text, to_final
 MIN_PLAYLIST_CONFIDENCE = 0.7
 SHORT_MIN_S, SHORT_MAX_S, MAX_SHORTS = 15.0, 60.0, 3
 MAX_TRANSCRIPT_CHARS = 150_000
+_PLAYLIST_FLAGS = ("low_confidence_playlist", "playlist_not_in_catalog", "playlist_from_series", "playlist_differs_from_series")
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -32,6 +33,7 @@ SCHEMA: dict[str, Any] = {
         "playlist_id": {"type": ["string", "null"]},
         "playlist_confidence": {"type": "number", "minimum": 0, "maximum": 1},
         "new_series_suggestion": {"type": ["string", "null"]},
+        "guest_rabbi_name": {"type": ["string", "null"]},
         "titles": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3},
         "description": {"type": "string"},
         "chapters": {
@@ -99,6 +101,18 @@ def _opt_str(v: Any) -> str | None:
     return v or None
 
 
+def _with_name(title: str, name: str) -> str | None:
+    """The title with the speaker's name in it: unchanged if it is already there, otherwise
+    "name - title". None when the result would not be a valid title (too long)."""
+    bare = name.removeprefix("הרב ").strip()
+    if name in title or (bare and bare in title):
+        return title
+    try:
+        return validate_title(f"{name} - {title}")
+    except PermanentError:
+        return None
+
+
 def _shorts(raw: Any, intro: float, trim_start: float, trim_end: float) -> tuple[Short, ...]:
     out: list[Short] = []
     for item in raw if isinstance(raw, list) else []:
@@ -130,6 +144,7 @@ def generate_metadata(
     model: str | None = None,
     feedback: Mapping[str, str] | None = None,
     previous: Mapping[str, Any] | None = None,
+    recording_name: str | None = None,
 ) -> Metadata:
     """`feedback` (item -> the owner's words) and `previous` (what was offered before) are given when
     the owner rejected something: the AI is asked to do those items differently."""
@@ -139,6 +154,7 @@ def generate_metadata(
         .replace("{{STYLE_GUIDE}}", style_guide)
         .replace("{{CATALOG}}", catalog.describe())
         .replace("{{DURATION_S}}", f"{duration_s:.0f}")
+        .replace("{{RECORDING_NAME_JSON}}", json.dumps(recording_name or "", ensure_ascii=False))
         .replace("{{TRANSCRIPT_JSON}}", json.dumps(condense(transcript), ensure_ascii=False))
     )
     if feedback:
@@ -205,6 +221,23 @@ def generate_metadata(
         expected = catalog.series[series].playlist_id
         if expected and expected != playlist:
             flags.append("playlist_differs_from_series")
+
+    # A rabbi who is not one of the beit midrash's own is a guest of Tomimiya: his name must be in the
+    # title, and the lesson goes to the guests' playlist. Code enforces this, whatever the AI chose.
+    if rabbi is None:
+        name = " ".join(str(raw.get("guest_rabbi_name") or "").split())[:60]
+        if not name:
+            flags.append("guest_name_unknown")  # the email asks who the speaker is
+        else:
+            flags.append("guest_rabbi")
+            named = [_with_name(t, name) for t in titles]
+            if None in named or len({t.casefold() for t in named}) != 3:
+                flags.append("guest_name_not_in_titles")
+            else:
+                titles = named
+            if catalog.guest_playlist_id:
+                playlist = catalog.guest_playlist_id
+                flags[:] = [f for f in flags if f not in _PLAYLIST_FLAGS]  # the choice no longer depends on the AI
     return Metadata(
         rabbi_id=rabbi,
         series_id=series,
