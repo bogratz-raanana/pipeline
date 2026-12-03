@@ -11,6 +11,7 @@ dependencies = [
     "tzdata",  # time zone data for Pacific-time quota days; Windows has none of its own
     "winotify>=1.1.0 ; sys_platform == 'win32'",
     "anthropic>=2.9.0",
+    "cryptography>=42",
 ]
 
 [project.scripts]

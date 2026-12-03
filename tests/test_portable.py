@@ -9,7 +9,12 @@ import pytest
 
 from shiur.config import Config, EditConfig, SourceConfig
 from shiur.errors import PermanentError
-from shiur.portable import MANIFEST, pack, unpack
+from shiur.portable import MAGIC, MANIFEST, is_sealed, pack, unpack
+from shiur.secrets import MemoryStore
+
+KEYS = {"anthropic": "sk-ant-TEST-ONLY", "youtube": "refresh-yt", "google-client": '{"client_id": "x"}'}
+ALLOWED = ("anthropic", "youtube", "gmail", "gcloud", "google-client")
+PASS = "correct horse battery"
 
 
 def project(tmp_path, *, absolute_logo=None):
@@ -140,3 +145,118 @@ def test_the_command_line_round_trip(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(new)
     assert main(["--data-dir", str(tmp_path / "d2"), "unpack-setup", str(tmp_path / "x.zip")]) == 0
     assert (new / "assets" / "overlay.png").read_text() == "png" and (new / "config.toml").is_file()
+
+
+# ---------------------------------------------------------------- the sealed pack (keys and sign-ins)
+
+
+def test_keys_travel_only_sealed_and_never_readable_in_the_file(tmp_path):
+    home, cfg = project(tmp_path)
+    make_db(cfg)
+    with pytest.raises(PermanentError, match="sealed pack"):
+        pack(cfg, home / "config.toml", tmp_path / "plain.zip", home, secrets=KEYS)
+    out = tmp_path / "move.pack"
+    report = pack(cfg, home / "config.toml", out, home, with_state=True, secrets=KEYS, passphrase=PASS)
+    assert report.secrets == sorted(KEYS) and report.state and is_sealed(out)
+    blob = out.read_bytes()
+    assert blob.startswith(MAGIC)
+    for value in [*KEYS.values(), "a@b.c", "reply_secret"]:
+        assert value.encode() not in blob  # nothing readable without the passphrase
+    with pytest.raises(zipfile.BadZipFile):
+        zipfile.ZipFile(out)
+
+
+def test_the_sealed_round_trip_restores_files_database_and_keys(tmp_path):
+    home, cfg = project(tmp_path)
+    make_db(cfg)
+    out = tmp_path / "move.pack"
+    pack(cfg, home / "config.toml", out, home, with_state=True, secrets=KEYS, passphrase=PASS)
+    store, new, data = MemoryStore(), tmp_path / "new", tmp_path / "newdata"
+    result = unpack(out, new, data, passphrase=PASS, store=store, allowed_secrets=ALLOWED)
+    assert result.secrets_written == sorted(KEYS) and result.state == "written"
+    assert all(store.get(k) == v for k, v in KEYS.items())
+    assert (new / "catalog.json").read_text() == "{}"
+
+
+def test_a_wrong_or_missing_passphrase_or_a_changed_byte_writes_nothing(tmp_path):
+    home, cfg = project(tmp_path)
+    out = tmp_path / "move.pack"
+    pack(cfg, home / "config.toml", out, home, secrets=KEYS, passphrase=PASS)
+    store, new = MemoryStore(), tmp_path / "new"
+    with pytest.raises(PermanentError, match="passphrase is needed"):
+        unpack(out, new, tmp_path / "d", store=store, allowed_secrets=ALLOWED)
+    with pytest.raises(PermanentError, match="wrong passphrase"):
+        unpack(out, new, tmp_path / "d", passphrase="not the passphrase", store=store, allowed_secrets=ALLOWED)
+    blob = bytearray(out.read_bytes())
+    blob[-5] ^= 1
+    out.write_bytes(bytes(blob))
+    with pytest.raises(PermanentError, match="damaged"):
+        unpack(out, new, tmp_path / "d", passphrase=PASS, store=store, allowed_secrets=ALLOWED)
+    assert not new.exists() and store.get("anthropic") is None
+
+
+def test_keys_already_on_the_new_pc_are_kept_unless_forced(tmp_path):
+    home, cfg = project(tmp_path)
+    out = tmp_path / "move.pack"
+    pack(cfg, home / "config.toml", out, home, secrets=KEYS, passphrase=PASS)
+    store = MemoryStore()
+    store.set("anthropic", "the new PC's own key")
+    result = unpack(out, tmp_path / "n", tmp_path / "d", passphrase=PASS, store=store, allowed_secrets=ALLOWED)
+    assert result.secrets_kept == ["anthropic"] and store.get("anthropic") == "the new PC's own key"
+    unpack(out, tmp_path / "n", tmp_path / "d", passphrase=PASS, store=store, allowed_secrets=ALLOWED, force=True)
+    assert store.get("anthropic") == KEYS["anthropic"]
+
+
+def test_a_short_passphrase_and_unexpected_or_unsealed_keys_are_refused(tmp_path):
+    home, cfg = project(tmp_path)
+    with pytest.raises(PermanentError, match="at least"):
+        pack(cfg, home / "config.toml", tmp_path / "x.pack", home, secrets=KEYS, passphrase="short")
+    out = tmp_path / "odd.pack"
+    pack(cfg, home / "config.toml", out, home, secrets={**KEYS, "windows-password": "x"}, passphrase=PASS)
+    with pytest.raises(PermanentError, match="unexpected secrets"):
+        unpack(out, tmp_path / "n", tmp_path / "d", passphrase=PASS, store=MemoryStore(), allowed_secrets=ALLOWED)
+    plain = tmp_path / "plain.zip"  # a hand-made plain zip that claims to carry keys
+    with zipfile.ZipFile(plain, "w") as z:
+        z.writestr(MANIFEST, json.dumps({"format": 1, "files": [], "state": False, "secrets": ["anthropic"]}))
+        z.writestr("secrets.json", json.dumps({"anthropic": "x"}))
+    with pytest.raises(PermanentError, match="unsealed"):
+        unpack(plain, tmp_path / "n", tmp_path / "d", store=MemoryStore(), allowed_secrets=ALLOWED)
+
+
+def test_the_sealed_command_line_round_trip(tmp_path, monkeypatch, capsys):
+    import shiur.secrets
+    from shiur.cli import main
+
+    old_pc, new_pc = MemoryStore(), MemoryStore()
+    for k, v in KEYS.items():
+        old_pc.set(k, v)
+    home, _ = project(tmp_path)
+    (home / "config.toml").write_text('[source]\ncatalog_path = "catalog.json"\n', encoding="utf-8")
+    monkeypatch.chdir(home)
+    monkeypatch.setattr(shiur.secrets, "default_store", lambda: old_pc)
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": PASS)
+    out = tmp_path / "m.pack"
+    assert main(["--data-dir", str(tmp_path / "d1"), "pack-setup", str(out), "--with-secrets"]) == 0
+    printed = capsys.readouterr().out
+    assert "sealed" in printed and "anthropic" in printed and KEYS["anthropic"] not in printed
+    new = tmp_path / "newhome"
+    new.mkdir()
+    monkeypatch.chdir(new)
+    monkeypatch.setattr(shiur.secrets, "default_store", lambda: new_pc)
+    assert main(["--data-dir", str(tmp_path / "d2"), "unpack-setup", str(out)]) == 0
+    printed = capsys.readouterr().out
+    assert new_pc.get("youtube") == "refresh-yt" and KEYS["youtube"] not in printed
+    assert (new / "catalog.json").is_file()
+
+
+def test_mismatched_passphrases_write_nothing(tmp_path, monkeypatch, capsys):
+    import shiur.secrets
+    from shiur.cli import main
+
+    home, _ = project(tmp_path)
+    monkeypatch.chdir(home)
+    monkeypatch.setattr(shiur.secrets, "default_store", lambda: MemoryStore())
+    answers = iter([PASS, PASS + "x"])
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    assert main(["--data-dir", str(tmp_path / "d"), "pack-setup", str(tmp_path / "m.pack"), "--with-secrets"]) == 1
+    assert not (tmp_path / "m.pack").exists() and "differ" in capsys.readouterr().out

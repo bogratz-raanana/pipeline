@@ -359,9 +359,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("pack-setup", help="put config.toml, the catalog, assets (and optionally the database) in one zip, to move to another PC")
     p.add_argument("out", type=Path)
     p.add_argument("--with-state", action="store_true", help="also the database: lessons, learned titles, the review-page secret")
-    p = sub.add_parser("unpack-setup", help="unpack a zip made by pack-setup into this project folder (and the data folder)")
+    p.add_argument("--with-secrets", action="store_true",
+                   help="also the keys and sign-ins; the whole pack is then sealed with a passphrase you choose")
+    p = sub.add_parser("unpack-setup", help="unpack a pack made by pack-setup into this project folder (and the data folder)")
     p.add_argument("zip", type=Path)
-    p.add_argument("--force", action="store_true", help="overwrite files that already exist")
+    p.add_argument("--force", action="store_true", help="overwrite files, the database and keys that already exist")
     return parser
 
 
@@ -533,31 +535,71 @@ def cmd_shorts(cfg: Config, args: argparse.Namespace) -> int:
 def cmd_pack_setup(cfg: Config, args: argparse.Namespace) -> int:
     from .portable import pack
 
+    import getpass
+
+    from .portable import MIN_PASSPHRASE
+    from .secrets import default_store
+
     config_path = args.config or (Path("config.toml") if Path("config.toml").is_file() else None)
-    report = pack(cfg, config_path, args.out, Path.cwd(), with_state=args.with_state)
+    secrets: dict[str, str] = {}
+    passphrase = None
+    if args.with_secrets:
+        store = default_store()
+        secrets = {name: value for name in SECRET_NAMES if (value := store.get(name))}
+        print(f"Keys and sign-ins found on this PC: {', '.join(sorted(secrets)) or 'none'}")
+        print(f"Choose a passphrase (at least {MIN_PASSPHRASE} characters). You will type it again on the new PC;")
+        print("it is not stored anywhere, and without it the pack cannot be opened.")
+        passphrase = getpass.getpass("Passphrase (nothing is shown): ")
+        if len(passphrase) < MIN_PASSPHRASE:
+            print(f"Too short: at least {MIN_PASSPHRASE} characters. Nothing written.")
+            return 1
+        if getpass.getpass("Type it again: ") != passphrase:
+            print("The two passphrases differ. Nothing written.")
+            return 1
+    report = pack(cfg, config_path, args.out, Path.cwd(), with_state=args.with_state, secrets=secrets, passphrase=passphrase)
     print(f"Wrote {args.out}: {len(report.packed)} file(s)" + (" and the database." if report.state else "."))
     for name in report.packed:
         print(f"  {name}")
+    if report.secrets:
+        print(f"  keys and sign-ins: {', '.join(report.secrets)}")
     for line in report.skipped:
         print(f"  NOT packed: {line}")
-    print("\nThe zip holds private data (addresses, titles" + (", lesson history" if report.state else "")
-          + "): carry it on a USB stick, not by email.")
-    print("Keys and sign-ins do NOT travel. On the new PC run: shiur secrets anthropic, shiur secrets google-client FILE,")
-    print("shiur auth youtube, shiur auth gmail, shiur auth gcloud (if the Google engine is used). Stop the service on this PC first.")
+    if passphrase:
+        print("\nThe pack is sealed with your passphrase: it may go by cloud drive or email, but never send the passphrase with it.")
+    else:
+        print("\nThe zip holds private data (addresses, titles" + (", lesson history" if report.state else "")
+              + "): carry it on a USB stick, not by email.")
+        print("Keys and sign-ins do NOT travel. On the new PC run: shiur secrets anthropic, shiur secrets google-client FILE,")
+        print("shiur auth youtube, shiur auth gmail, shiur auth gcloud (if the Google engine is used). Stop the service on this PC first.")
     return 0
 
 
 def cmd_unpack_setup(cfg: Config, args: argparse.Namespace) -> int:
-    from .portable import unpack
+    import getpass
 
-    report = unpack(args.zip, Path.cwd(), cfg.data_dir, force=args.force)
+    from .portable import is_sealed, unpack
+    from .secrets import default_store
+
+    passphrase, store = None, None
+    if is_sealed(args.zip):
+        passphrase = getpass.getpass(f"Passphrase of {args.zip.name} (nothing is shown): ")
+        store = default_store()
+    report = unpack(args.zip, Path.cwd(), cfg.data_dir, force=args.force, passphrase=passphrase,
+                    store=store, allowed_secrets=SECRET_NAMES)
     for name in report.written:
         print(f"  wrote {name}")
     for name in report.kept:
         print(f"  kept the existing {name} (use --force to replace it)")
     if report.state:
         print(f"  database: {report.state} in {cfg.data_dir}")
-    print("\nNext: the secrets (see `shiur pack-setup` output), then `uv run shiur doctor --online`.")
+    for name in report.secrets_written:
+        print(f"  stored the key/sign-in {name} in Windows Credential Manager")
+    for name in report.secrets_kept:
+        print(f"  kept the key/sign-in {name} already stored here (use --force to replace it)")
+    if passphrase:
+        print("\nNext: `uv run shiur doctor --online`. You may now delete the pack file.")
+    else:
+        print("\nNext: the secrets (see `shiur pack-setup` output), then `uv run shiur doctor --online`.")
     return 0
 
 

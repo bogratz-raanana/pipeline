@@ -12,3 +12,6 @@ past_titles.txt
 phone_folder/
 assets/
 STYLE_GUIDE.md
+transfer/
+*.pack
+spike_afc_report.txt

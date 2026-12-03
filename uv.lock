@@ -1503,6 +1503,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
+    { name = "cryptography" },
     { name = "faster-whisper" },
     { name = "hdate" },
     { name = "jinja2" },
@@ -1522,6 +1523,7 @@ phase0 = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", specifier = ">=2.9.0" },
+    { name = "cryptography", specifier = ">=42" },
     { name = "faster-whisper", specifier = ">=1.2.1" },
     { name = "hdate", specifier = ">=1.2.2" },
     { name = "jinja2", specifier = ">=3.1" },

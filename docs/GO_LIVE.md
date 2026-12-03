@@ -76,6 +76,14 @@ The reader (`ingest/afc_device.py`) is read-only: it lists `/DCIM`, copies a vid
 Things only the first real run can show: that the file the phone gives is the original (not a re-encoded copy), the copy speed (a 3.6 GB lesson), what a locked phone raises, and how Live Photo clips (short `.MOV` files in `/DCIM`) look to the lesson filter (they should be rejected as "not a lesson").
 
 ## 10. Moving to another PC (the beit midrash)  [you]
+**Short way (keys included):** on the old PC, `git pull`, then `powershell -ExecutionPolicy Bypass -File tools\move_out.ps1`.
+It asks before each step, stops and disables the service task, and writes one file `transfer\shiur-move-<date>.pack`,
+sealed with a passphrase you choose (AES-256-GCM, scrypt): config, catalog, style guide, assets, the database if you
+say so, and the keys and sign-ins. Sealed, it may travel by cloud drive or email; never send the passphrase with it.
+On the new PC: put the file in the project folder and run `uv run shiur unpack-setup transfer\<file>` (asks for the
+passphrase; stores the keys in that PC's Credential Manager; keeps what is already there unless `--force`). Then step 6.
+
+**Long way (no keys in the pack):**
 1. **Old PC:** stop the service (`schtasks /End /TN ShiurPipeline`) and keep it stopped: two PCs must never read the same mailbox and phone.
 2. **Old PC:** `uv run shiur pack-setup setup.zip` (add `--with-state` to take the database too: lessons, what it learned from your titles, the secret behind the review-page codes; without it the new PC starts empty, so give it another `[lessons] code_prefix`). Carry the zip on a USB stick, not by email: it holds addresses and titles.
 3. **New PC:** install Git, `uv`, FFmpeg (full build with `ffprobe`) and Apple Devices (ask before each install), then `git clone` the repository and `uv sync --group phase0`.
