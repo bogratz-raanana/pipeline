@@ -15,3 +15,5 @@ STYLE_GUIDE.md
 transfer/
 *.pack
 spike_afc_report.txt
+setup.zip
+*.bundle
