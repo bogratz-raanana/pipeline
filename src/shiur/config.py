@@ -124,6 +124,10 @@ class ThumbnailConfig:
     # owner approves and the pipeline uploads. config.toml of the owner says "youtube" until the
     # thumbnail system exists; the default stays "provider", which is what the tests and fakes use.
     mode: str = "provider"
+    # Mode "provider": the command that answers the thumbnail contract (thumbnails/answer.py). It gets
+    # request.json's path last. Empty = not connected: the plain placeholder is used.
+    command: tuple[str, ...] = ()
+    timeout_s: float = 300.0
 
 
 @dataclass(frozen=True)
@@ -222,6 +226,15 @@ def _choice(section: str, name: str, value: object, allowed: tuple[str, ...]) ->
     if value not in allowed:
         raise ValueError(f"[{section}] {name} must be one of {', '.join(allowed)}, not {value!r}")
     return str(value)
+
+
+def _thumbnail_config(raw: dict) -> ThumbnailConfig:
+    d = ThumbnailConfig()
+    command = raw.get("command", [])
+    if not isinstance(command, list) or not all(isinstance(x, str) and x for x in command):
+        raise ValueError('[thumbnail] command must be a list of non-empty strings, e.g. ["python", "thumbnails/answer.py"]')
+    mode = _choice("thumbnail", "mode", raw.get("mode", d.mode), THUMBNAIL_MODES)
+    return ThumbnailConfig(mode, tuple(command), float(raw.get("timeout_s", d.timeout_s)))
 
 
 def _shorts_config(raw: dict) -> ShortsConfig:
@@ -327,9 +340,7 @@ def load_config(config_path: Path | None = None, data_dir: Path | None = None) -
         edit=EditConfig(
             **{k: type(getattr(ed, k))(edt.get(k, getattr(ed, k))) for k in ed.__dataclass_fields__}
         ),
-        thumbnail=ThumbnailConfig(
-            mode=_choice("thumbnail", "mode", raw.get("thumbnail", {}).get("mode", ThumbnailConfig().mode), THUMBNAIL_MODES)
-        ),
+        thumbnail=_thumbnail_config(raw.get("thumbnail", {})),
         shorts=_shorts_config(raw.get("shorts", {})),
         digest=DigestConfig(**{k: _coerce(getattr(dg, k), dgr.get(k, getattr(dg, k))) for k in dg.__dataclass_fields__}),
         mail=MailConfig(**{k: _coerce(getattr(ml, k), mlr.get(k, getattr(ml, k))) for k in ml.__dataclass_fields__}),

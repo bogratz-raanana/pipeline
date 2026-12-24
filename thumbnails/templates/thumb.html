@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Suez One"; src: url("$root/fonts/SuezOne-Regular.ttf"); }
+  @font-face { font-family: "Heebo"; src: url("$root/fonts/Heebo[wght].ttf"); font-weight: 100 900; }
+  @font-face { font-family: "Frank Ruhl Libre"; src: url("$root/fonts/FrankRuhlLibre[wght].ttf"); font-weight: 300 900; }
+  @font-face { font-family: "Rubik"; src: url("$root/fonts/Rubik[wght].ttf"); font-weight: 300 900; }
+  @font-face { font-family: "Secular One"; src: url("$root/fonts/SecularOne-Regular.ttf"); }
+  @font-face { font-family: "Noto Serif Hebrew"; src: url("$root/fonts/NotoSerifHebrew[wdth,wght].ttf"); font-weight: 100 900; }
+
+  :root {
+    --bg: $bg; --bg2: $bg2; --accent: $accent; --accent2: $accent2;
+    --ink: $ink; --sub: $sub; --strip-bg: $strip_bg; --strip-ink: $strip_ink;
+    --glow: $glow; --outline: $outline; --arch: $arch;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1280px; height: 720px; overflow: hidden; background: var(--bg); }
+  .canvas { position: relative; width: 1280px; height: 720px; overflow: hidden;
+    background:
+      radial-gradient(ellipse 620px 560px at 880px 400px, var(--glow), transparent 70%),
+      radial-gradient(ellipse 900px 700px at 300px 360px, var(--bg2), transparent 75%),
+      var(--bg); }
+  /* paper grain */
+  .grain { position: absolute; inset: 0; opacity: $grain; mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .45  0 0 0 0 .4  0 0 0 .9 0'/></filter><rect width='300' height='300' filter='url(%23n)'/></svg>"); }
+  .vignette { position: absolute; inset: 0;
+    background: radial-gradient(ellipse 900px 620px at 640px 360px, transparent 55%, $vignette 100%); }
+
+  /* ---- signature mark behind the speaker: one shape per series ($style) ---- */
+  .mark { position: absolute; left: $arch_left; top: $arch_top; width: $arch_w; height: 900px; opacity: $arch_opacity; }
+  .mark::before, .mark::after { content: ""; position: absolute; }
+  /* ליקוטי מוהר״ן: the approved arch */
+  .s-likutey .mark { border-radius: 999px 999px 0 0; background: var(--arch);
+    box-shadow: inset 0 0 0 3px var(--accent2), 0 0 0 10px var(--bg), 0 0 0 12px var(--accent2); }
+  /* אורות התשובה: a sun disc with thin rays of light around it */
+  .s-orot .mark { height: $arch_w; margin-top: -100px; }
+  .s-orot .mark::before { inset: 50px; border-radius: 50%; background: var(--arch);
+    box-shadow: inset 0 0 0 3px var(--accent2), 0 0 0 9px var(--bg), 0 0 0 11px var(--accent2); }
+  .s-orot .mark::after { inset: -70px; border-radius: 50%;
+    background: repeating-conic-gradient(var(--accent2) 0 1.1deg, transparent 1.1deg 7.5deg);
+    -webkit-mask-image: radial-gradient(circle closest-side, transparent 0 66%, #000 70%, transparent 100%);
+            mask-image: radial-gradient(circle closest-side, transparent 0 66%, #000 70%, transparent 100%);
+    opacity: .55; }
+  /* שיחות הרב קרליבך: two overlapping circles, a full one and an offset ring (movement, a niggun) */
+  .s-carlebach .mark { height: $arch_w; margin-top: -60px; }
+  .s-carlebach .mark::before { inset: 20px; border-radius: 50%; background: rgba(162,122,34,.22);
+    box-shadow: inset 0 0 0 6px var(--accent2); }
+  .s-carlebach .mark::after { inset: 20px; border-radius: 50%; border: 4px solid var(--ink);
+    transform: translate(-46px, 38px); opacity: .7; }
+  /* עולת ראיה: a tall straight-edged gate with a small diamond on its lintel */
+  .s-olat .mark { left: calc($arch_left + 40px); width: calc($arch_w - 80px); background: var(--arch);
+    box-shadow: inset 0 0 0 3px var(--accent2), 0 0 0 10px var(--bg), 0 0 0 12px var(--accent2); }
+  .s-olat .mark::before { left: 50%; top: -24px; width: 24px; height: 24px; margin-left: -12px;
+    background: var(--accent2); transform: rotate(45deg); box-shadow: 0 0 0 6px var(--bg); }
+  /* טועמיה: a slanted gold block with an offset outline, like a stage panel */
+  .s-toameyha .mark { left: calc($arch_left + 50px); width: calc($arch_w - 100px); transform: skewX(-11deg);
+    background: var(--accent2); opacity: .5; }
+  .s-toameyha .mark::after { inset: 0; border: 3px solid var(--ink); transform: translate(22px, -22px); }
+
+  /* the room from the video itself, semi-transparent, stronger near the speaker */
+  .plate { position: absolute; inset: 0; width: 1280px; height: 720px; opacity: $plate_opacity;
+    -webkit-mask-image: $plate_fade; mask-image: $plate_fade; }
+  .plate[src=""] { display: none; }
+  /* the rabbi is always the front-most layer: above the mark, the text and the logos */
+  .speaker { position: absolute; z-index: 30; left: ${sp_left}px; top: ${sp_top}px; width: ${sp_w}px; filter: $sp_filter;
+    -webkit-mask-image: $sp_fade; mask-image: $sp_fade; }
+
+  /* headline column */
+  .col { position: absolute; left: 48px; top: 0; width: ${col_w}px; height: 720px;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 0; }
+  .kicker { font: 700 34px/1.2 "Heebo"; color: var(--accent2); letter-spacing: .5px; margin-bottom: 10px; }
+  .kicker:empty { display: none; }
+  .h1 { font-family: "Suez One"; color: var(--ink); line-height: .98; white-space: nowrap; }
+  .h1 .l { display: block; }
+  .h1 .l.alt { color: var(--accent); }
+  .rule { display: flex; align-items: center; gap: 12px; margin: 20px 0 14px; }
+  .rule i { display: block; width: 90px; height: 3px; background: var(--accent2); border-radius: 2px; }
+  .rule b { display: block; width: 12px; height: 12px; background: var(--accent2); transform: rotate(45deg); }
+  .sub { font: 800 56px/1.15 "Heebo"; color: var(--sub); white-space: nowrap; }
+  .sub:empty { display: none; }
+  .strip { margin-top: 26px; padding: 8px 34px 12px; border-radius: 14px; background: var(--strip-bg);
+    font: 800 42px/1.2 "Frank Ruhl Libre"; color: var(--strip-ink); white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(0,0,0,.22); }
+  .series { position: absolute; left: 48px; top: 30px; font: 600 24px "Heebo"; color: var(--accent2); }
+  .series:empty { display: none; }
+  .col { z-index: 10; }
+
+  /* ---- per-series type and small elements ---- */
+  /* אורות התשובה: classic serif, square name plate with an inner line, a round dot in the rule */
+  .s-orot .h1 { font-family: "Frank Ruhl Libre"; font-weight: 900; line-height: 1.02; }
+  .s-orot .kicker { font-family: "Frank Ruhl Libre"; font-weight: 700; letter-spacing: 1px; }
+  .s-orot .rule b { border-radius: 50%; transform: none; width: 14px; height: 14px; }
+  .s-orot .strip { border-radius: 2px; box-shadow: inset 0 0 0 2px var(--strip-bg), inset 0 0 0 4px var(--accent2), 0 6px 18px rgba(0,0,0,.22); }
+  /* שיחות הרב קרליבך: round warm sans, pill with a gold edge, three dots in the rule */
+  .s-carlebach .h1 { font-family: "Rubik"; font-weight: 800; line-height: 1.0; }
+  .s-carlebach .kicker { font-family: "Rubik"; font-weight: 600; }
+  .s-carlebach .rule b { border-radius: 50%; transform: none; width: 10px; height: 10px;
+    box-shadow: 18px 0 0 var(--accent2), -18px 0 0 var(--accent2); }
+  .s-carlebach .rule { gap: 30px; }
+  .s-carlebach .strip { border-radius: 999px; font-family: "Rubik"; font-weight: 700; box-shadow: 0 0 0 3px var(--accent2), 0 6px 18px rgba(0,0,0,.22); }
+  /* עולת ראיה: heavy Hebrew serif, square plate with a rust underline, square in the rule */
+  .s-olat .h1 { font-family: "Noto Serif Hebrew"; font-weight: 900; line-height: 1.04; }
+  .s-olat .kicker { font-family: "Noto Serif Hebrew"; font-weight: 700; }
+  .s-olat .rule b { transform: none; }
+  .s-olat .strip { border-radius: 0; font-family: "Noto Serif Hebrew"; font-weight: 800; box-shadow: inset 0 -5px 0 var(--accent2), 0 6px 18px rgba(0,0,0,.22); }
+  /* טועמיה: bold modern display, slanted tag, slanted bar in the rule */
+  .s-toameyha .h1 { font-family: "Secular One"; line-height: 1.0; }
+  .s-toameyha .kicker { font-family: "Secular One"; font-weight: 400; }
+  .s-toameyha .rule b { transform: skewX(-20deg); width: 26px; height: 10px; }
+  .s-toameyha .strip { border-radius: 4px; transform: skewX(-10deg); font-family: "Secular One"; font-weight: 400; }
+  .s-toameyha .strip span { display: inline-block; transform: skewX(10deg); }
+
+  /* logos: small צלש disc above-right of the big בית המדרש disc, overlapping it (as on their flyers) */
+  .logos { position: absolute; z-index: 20; top: 18px; right: 18px; width: 206px; height: 196px; }
+  .logos .disc { position: absolute; border-radius: 50%; overflow: hidden;
+    box-shadow: 0 4px 14px rgba(0,0,0,.28), 0 0 0 2px rgba(255,255,255,.85); background: #f6f3ec; }
+  .logos .disc img { display: block; width: 100%; }
+  .logos .bm { width: 158px; height: 158px; top: 36px; right: 44px; }
+  .logos .tz { width: 92px; height: 92px; top: 0; right: 0; z-index: 2; }
+</style>
+</head>
+<body class="s-$style">
+<div class="canvas">
+  <img class="plate" src="$plate_src" alt="">
+  <div class="mark"></div>
+  <div class="grain"></div>
+  <div class="vignette"></div>
+  <img class="speaker" src="$speaker" alt="">
+
+  <div class="col">
+    <div class="kicker">$kicker</div>
+    <div class="h1 fit" data-max="$h1_size">$h1_html</div>
+    <div class="rule"><i></i><b></b><i></i></div>
+    <div class="sub fit" data-max="56">$subtitle</div>
+    <div class="strip"><span>$rabbi</span></div>
+  </div>
+  <div class="series">$series</div>
+
+  <div class="logos">
+    <div class="disc bm"><img src="$root/assets/logos/logo_beit_midrash.png" alt=""></div>
+    <div class="disc tz"><img src="$root/assets/logos/logo_tzava_leshem_shamayim.png" alt=""></div>
+  </div>
+</div>
+<script>
+  // shrink each headline until it fits the column (after the web fonts are in)
+  document.fonts.ready.then(() => {
+    const maxW = $col_w - 20;
+    document.querySelectorAll('.fit').forEach(el => {
+      let size = +el.dataset.max;
+      el.style.fontSize = size + 'px';
+      while (el.scrollWidth > maxW && size > 20) { size -= 2; el.style.fontSize = size + 'px'; }
+    });
+    document.body.dataset.ready = '1';
+  });
+</script>
+</body>
+</html>

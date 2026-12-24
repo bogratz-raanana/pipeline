@@ -1,0 +1,56 @@
+<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0} html,body{width:1280px;height:720px;overflow:hidden;background:#111}
+.f{position:absolute;inset:0;width:1280px;height:720px} .bg{object-fit:cover}
+.logos{position:absolute;display:flex;align-items:center;direction:ltr}
+@font-face{font-family:T;src:url("$root/fonts/Heebo[wght].ttf");font-weight:100 900}
+@font-face{font-family:B;src:url("$root/fonts/Heebo[wght].ttf");font-weight:100 900}
+.sky{background:linear-gradient(#0f2a50b8 0,#12305a70 36%,#12305a00 62%),linear-gradient(0deg,#0d2342a0,#0d234200 34%)}
+.sun{background:radial-gradient(520px 400px at 640px 250px,#ffd08ad0,#f5a24a70 38%,#f5a24a00 72%);mix-blend-mode:screen}
+.t{fill:#fff} .big{filter:drop-shadow(0 10px 26px #030a18aa)}
+.ref{fill:#fff}.small{fill:#ffe0ad} #small{filter:drop-shadow(0 1px 2px #071326) drop-shadow(0 2px 9px #071326)}
+.logos{padding:0 34px;gap:18px;filter:drop-shadow(0 1px 2px #071326) drop-shadow(0 3px 12px #071326)}
+.logos img:first-child{height:78px}.logos img:last-child{height:64px}
+.sp{filter:drop-shadow(0 6px 26px #050c1a99)}
+</style><body>
+<img class="f bg" src="$layers/bg.jpg"><div class="f sky"></div><div class="f sun" id="sun"></div>
+<img class="f" src="$root/assets/textures/dust.png" style="mix-blend-mode:screen;opacity:.8">
+<svg class="f big" id="big"></svg><svg class="f" id="small"></svg>
+<div class="logos"><img src="$root/assets/logos/emblem_light.png"><img src="$root/assets/logos/wordmark_light.png"></div>
+<img class="f sp" src="$layers/speaker.png">
+<script src="$common"></script><script>
+window.WS={T:-10};const D=$data;
+// what the rabbi covers, 8 px cells; taken = text already placed
+const covered=(x,y,w,h)=>{for(let j=y>>3;j<=(y+h)>>3;j++)for(let i=x>>3;i<=(x+w)>>3;i++)if(D.grid[j]?.[i]==="1")return true;return false},taken=[];
+const free=(x,y,w,h)=>!covered(x,y,w,h)&&!taken.some(t=>x<t.x+t.w&&x+w>t.x&&y<t.y+t.h&&y+h>t.y);
+document.getElementById("sun").style.background="radial-gradient(500px 390px at "+D.headX+"px 240px,#ffd08ac8,#f5a24a66 40%,#f5a24a00 72%)";
+document.fonts.load("900 200px T","ה").then(()=>document.fonts.load("800 200px B","ה")).then(()=>{
+ const g=big,top=70,h=200;const rows=D.run.slice(17,33),hr=Math.max(...rows.map(r=>r[1]))-D.headX-12,hl=D.headX-Math.min(...rows.map(r=>r[0]))-12,ir=Math.max(60,Math.min(130,hr)),il=Math.max(60,Math.min(130,hl));   // each half runs a little behind the head
+ const R={x:D.headX+ir,y:top,w:1244-D.headX-ir,h},L={x:36,y:top,w:D.headX-il-36,h};
+ const long=s=>s.length>9&&s.includes(" "),capOf=(s,b)=>Math.min(h,b.w/ink(s,"900 T").w*1.18*ink(s,"900 T").cap);
+ // both halves share one letter height, so the title reads as a single line behind his head
+ const hh=Math.min(h,...[[D.lines[0],R],[D.lines[1],L]].filter(([s])=>!long(s)).map(([s,b])=>capOf(s,b)));
+ const side=(txt,b)=>{const w=txt.split(" "),r=b===R,al=r?"left":"right";
+  if(long(txt)){const m=Math.ceil(w.length/2),hw=(r?hr:hl)+24,i=Math.max(r?ir:il,Math.min(205,hw));   // the lower line sits beside his face, so it starts clear of it
+   const bb=r?{x:D.headX+i,y:top,w:1244-D.headX-i}:{x:36,y:top,w:D.headX-i-36};
+   return fitStack(g,[w.slice(0,m).join(" "),w.slice(m).join(" ")],"900 T",{...bb,h:h+30},{cls:"t",gap:22,maxY:1.2,maxX:1.05,align:al}).bottom}
+  return fitLine(g,txt,"900 T",{...b,h:hh},{cls:"t",maxY:1.2,maxX:1.15,align:al,valign:"top"}).bottom};
+ const bR=Math.max(side(D.lines[0],R),top+hh),bL=Math.max(side(D.lines[1],L),top+hh),y=Math.max(bR,bL)+30;
+ taken.push({x:0,y:0,w:1280,h:Math.min(bR,bL)+8},{x:D.headX,y:0,w:640,h:bR+8},{x:0,y:0,w:D.headX,h:bL+8});
+ // small lines hug the outer margin; a raised hand pushes them up, narrower, or inwards, never over a letter
+ const line=(txt,right,ys,cls,must=true)=>{const m=ink(txt,"800 B"),W0=m.w*30/m.cap;
+  const x0=right?D.headX+60:36,x1=right?1244:D.headX-60;let best=null;
+  for(const yy of ys)for(const k of [1,.92,.84,.78]){const w=W0*k;for(let dx=0;dx<=x1-x0-w;dx+=8){const x=right?x1-w-dx:x0+dx;
+   if(free(Math.round(x)-6,Math.round(yy)-4,Math.round(w)+12,38)){const c=dx+(1-k)*500+(yy===ys[0]?0:40);if(!best||c<best.c)best={c,x,y:yy,w,k};break}}}
+  if(!best&&!must)return null;const p=best||{x:right?x1-W0:x0,y:ys[0],w:W0,k:1};
+  fitLine(small,txt,"800 B",{x:p.x,y:p.y,w:p.w+.5,h:30*p.k},{cls,align:right?"right":"left"});
+  taken.push({x:p.x-10,y:p.y-8,w:p.w+20,h:48});return p.y};
+ const yk=line(D.kicker,true,[y,bR+30],"small");
+ if(D.ref)line(D.ref,true,[yk+52],"ref");
+ if(line(D.rabbi,false,[y,bL+30],"small",!!D.ref)===null)line(D.rabbi,true,[yk+52],"ref");
+ // logos: bottom left first (bottom right is YouTube's timestamp), else the nearest clear spot
+ const l=document.querySelector(".logos"),lw=l.offsetWidth,lh=86,rx=1280-lw;let s=null;
+ for(const [x,yy] of [[0,606],[rx,560],[0,430],[rx,430]])if(!s&&free(x,yy,lw,lh))s=[x,yy];
+ if(!s){let c=1e9;for(let yy=230;yy<=606;yy+=8)for(let x=0;x<=rx;x+=8){if(yy>560&&x>rx-60)continue;const q=Math.min(x,rx-x)*1.5+(606-yy)*.6;if(q<c&&free(x,yy,lw,lh)){c=q;s=[x,yy]}}}
+ s=s||[0,606];l.style.left=s[0]+"px";l.style.top=s[1]+"px";
+});
+</script>

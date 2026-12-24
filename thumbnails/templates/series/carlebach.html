@@ -1,0 +1,41 @@
+<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0} html,body{width:1280px;height:720px;overflow:clip;background:#f8f3ec}
+#all{position:absolute;inset:0;width:1280px;height:720px;overflow:hidden}
+.f{position:absolute;inset:0;width:1280px;height:720px}
+@font-face{font-family:Hadas;src:url("$winfonts/HADASAHB.TTF")}
+@font-face{font-family:Brush;src:url("$winfonts/GYADBR.TTF")}
+/* Rav Carlebach sits in the very corner and bleeds off it; the words hang on one vertical axis and touch his beard */
+.por{position:absolute;width:508px;left:-126px;top:-42px;mix-blend-mode:multiply;-webkit-mask-image:linear-gradient(#000 205px,#0006 290px)}
+#air{position:absolute;width:760px;height:560px;top:100px;background:radial-gradient(closest-side,#fdf8f1f2 40%,#fdf8f1a0 70%,#fdf8f100 100%)}
+.w{fill:#fff8ef}
+#ink{filter:drop-shadow(0 0 5px #fdf8f1) drop-shadow(0 0 9px #fdf8f1b0)}
+.ban{position:absolute;height:78px}
+/* both logos together, top centre of the frame, on a patch of lighter paper */
+.logos{position:absolute;display:flex;align-items:center;justify-content:center;direction:ltr;gap:20px;top:22px;left:440px;width:400px}
+.logos img{filter:drop-shadow(0 0 7px #fdf8f1) drop-shadow(0 0 14px #fdf8f1)}
+.logos img:first-child{height:78px}.logos img:last-child{height:66px}
+.glow{background:radial-gradient(280px 122px at 640px 50px,#fdf8f1 40%,#fdf8f1c0 64%,#fdf8f100 100%)}
+.sp{filter:drop-shadow(-4px 6px 20px #0f2c3a66)}
+</style><body><div id="all">
+<img class="f" src="$root/assets/textures/wc_${palette}_ground.png"><div class="f glow"></div><div id="air"></div>
+<img class="por" src="$root/assets/textures/wc_${palette}_portrait.png">
+<svg class="f" id="ink"><defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="720"><g id="mg" fill="#fff"></g></mask></defs>
+<image href="$root/assets/textures/wc_${palette}_ink.png" width="1280" height="720" mask="url(#m)"/></svg>
+<img class="ban" id="ban" src="$root/assets/textures/wc_${palette}_banner.png">
+<svg class="f" id="s2"></svg>
+<div class="logos"><img src="$root/assets/logos/emblem_color.png"><img src="$root/assets/logos/wordmark_color.png"></div>
+<img class="f sp" src="$layers/speaker.png">
+</div><script src="$common"></script><script>
+const D=$data,T=D.variant==="brush"?"Brush":"Hadas";
+window.WS={[T]:T==="Brush"?-30:6};
+Promise.all([T,"Hadas"].map(f=>document.fonts.load("200px "+f,"ה"))).then(()=>{
+ const x=44,top=room(D,x,570,176,424),low=room(D,x,570,424,564),tw=Math.min(top,(top+low*1.4)/2.4),c=x+tw/2,half=(y0,y1)=>Math.min(c-x,room(D,x,900,y0,y1)+x-c);
+ air.style.left=c-380+"px";
+ fitStack(mg,D.lines,T,{x,y:172,w:tw,h:250},{gap:24,maxY:1.08,maxX:1.08,capMax:124,valign:"center",align:"center"});
+ const r=ink(D.rabbi,"Hadas"),W=Math.min(2*half(436,516),r.w*37/r.cap+88);
+ ban.style.cssText="left:"+(c-W/2)+"px;top:438px;width:"+W+"px";
+ fitLine(s2,D.rabbi,"Hadas",{x:c-W/2+38,y:438,w:W-76,h:78},{cls:"w",align:"center",maxY:1});
+ const kw=Math.min(2*half(524,564),W*.94);
+ fitLine(mg,D.kicker,"Hadas",{x:c-kw/2,y:531,w:kw,h:31},{align:"center",maxY:1});
+});
+</script>

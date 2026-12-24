@@ -1,0 +1,9 @@
+out/
+# made again by tools/cut.py from the stills
+assets/frames/*_norm.jpg
+assets/frames/*_mask.png
+assets/frames/*_cutout.png
+assets/frames/*_cut.txt
+# not ours to publish
+assets/reference/
+assets/textures/wc_*_portrait.png

@@ -108,6 +108,10 @@ def build_real_context(cfg: Config, clock: Callable[[], float] = time.time, llm:
     ctx.llm = llm
     ctx.catalog = load_catalog(Path(src.catalog_path))
     ctx.style_guide = load_style_guide(Path(src.style_guide_path) if src.style_guide_path else None)
+    if cfg.thumbnail.command:
+        from .thumbnail.external import ExternalThumbnailProvider
+
+        ctx.thumbnails = ExternalThumbnailProvider(cfg.thumbnail.command, cfg.thumbnail.timeout_s)
     return ctx
 
 

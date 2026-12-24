@@ -2,6 +2,12 @@
 
 Updated 2026-12-03 (beit midrash PC set up, first real iPhone run; see below). Written 2026-12-02. Branch `phase1-skeleton`, pushed up to `00deba9`. Commit `d17d03f` (Phase 20: corrections + review page) is committed locally but NOT pushed (GitHub kept answering "Connection was reset"; Shalev approved the push, retry it). Re-check `git status`, `uv run shiur status` and the service before acting.
 
+## Thumbnail system, 2026-12-24 (branch `thumbnails`, pushed, not merged)
+- `thumbnails/`: the renderer of the channel's approved thumbnails (50 lessons, five series looks), with its own Python environment, `requirements.txt` and guide (`thumbnails/README.md`). It needs Chrome and three Office fonts that are not in the repo; the four Carlebach portrait files are also left out (a photographer's picture, public repo) and must be copied by hand. Five lessons rendered from a clean checkout are pixel-identical to the approved pictures.
+- New `[thumbnail] command` and `timeout_s` (`config.py`, `context.py`): the external provider existed but nothing connected it. `thumbnails/answer.py` answers contract v1, tried end to end on one lesson. It answers only for a lesson with an entry in `thumbnails/configs/lessons.json`; otherwise the placeholder is used.
+- Suite: 1494 passed, 1 skipped, 1 failed (`test_the_cable_needs_no_phone_folder`: pymobiledevice3 is not installed on this PC, as before).
+- The live `config.toml` still says `mode = "youtube"`: nothing changes there until Shalev sets `mode = "provider"` and the command. Not tried in a real service run.
+
 ## New intro and Shorts outro, 2026-12-24 (built, not committed; this PC only)
 - `[edit] intro_path` and `outro_path` = `assets/intro_bm_2026.mp4` (8 s, 1920x1080 50 fps, made in `fast_intro/`). Old: `assets/intro_el3_3d_cream.mp4`.
 - New `[shorts] outro_path` = `assets/shorts_outro.mp4` (3 s, 1080x1920 card fan, Shalev chose it; sound = ElevenLabs Music take "el2", boom on the logo at 1.463 s, -16 LUFS. Source: `fast_intro/outro_short_B_el2.mp4`, script `fast_intro/work/make_outro_el.py`). It goes out as `outro_path` in `request.json` (absolute, null when missing); the Shorts system must append it. Code: `config.py` (ShortsConfig), `shorts/contract.py`, `shorts/request.py`, `doctor.py`, `portable.py`, docs + 2 tests. Suite: 1484 passed, 1 failed (`test_the_cable_needs_no_phone_folder`: pymobiledevice3 not installed on this PC).

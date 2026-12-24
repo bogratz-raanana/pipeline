@@ -9,6 +9,8 @@ Automatic shiur pipeline: iPhone → FFmpeg edit → private YouTube upload → 
 3. Read only the `PLAN.md` section of the phase you are about to work on, not the whole file (it is long).
 4. Tell Shalev in 3–5 lines: where we stopped, what is built but not committed, and the next step you propose. Then wait for his go-ahead, or for "continue" / "תמשיך", before you change code.
 
+Thumbnails (`thumbnails/`, a self-contained system with its own Python environment): read `thumbnails/README.md` before touching it or making one.
+
 ## While working
 
 - Work in the order of `PLAN.md` section 3 unless Shalev says otherwise.

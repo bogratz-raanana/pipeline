@@ -103,6 +103,9 @@ logo_opacity = 0.9
 [thumbnail]
 mode = "provider"        # "youtube": YouTube keeps the picture it suggests itself, nothing is uploaded or asked about.
                           # "provider": the thumbnail system (or a plain placeholder) makes one that you approve.
+# The thumbnail system is in thumbnails/ (setup: thumbnails/README.md). Empty = not connected: a placeholder.
+# command = ['thumbnails\.venv\Scripts\python.exe', 'thumbnails\answer.py']
+# timeout_s = 300
 
 [mail]
 # review_page_url = "https://example.org/review/"   # where web/review/ is hosted (see web/review/README.md); empty = no link in the email

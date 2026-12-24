@@ -1,0 +1,40 @@
+<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0} html,body{width:1280px;height:720px;overflow:hidden;background:#111}
+.f{position:absolute;inset:0;width:1280px;height:720px} .bg{object-fit:cover}
+.logos{position:absolute;display:flex;align-items:center;direction:ltr}
+@font-face{font-family:T;src:url("$root/fonts/Rubik[wght].ttf");font-weight:300 900}
+@font-face{font-family:B;src:url("$root/fonts/Heebo[wght].ttf");font-weight:100 900}
+.dk{background:linear-gradient(to right,#02485c 16%,#02556ce8 38%,#02556c66 57%,#02556c00 74%),linear-gradient(0deg,#02394acc,#02394a00 32%)}
+.gl{background:radial-gradient(420px 420px at 96% 12%,#f0b56ca0,#e8b98000 70%),radial-gradient(520px 520px at 62% 20%,#dfa45cb0,#dfa45c00 70%);mix-blend-mode:screen}
+.st{fill:#012c39;stroke:#012c39;stroke-width:34;stroke-linejoin:round}.t{fill:#fdf6e8}.t2{fill:#e9bd85}
+.w{fill:#fff}
+.logos{left:56px;top:46px;gap:16px;filter:drop-shadow(0 2px 6px #012c39aa)}
+.toa{position:absolute;top:22px;height:112px;filter:drop-shadow(0 3px 8px #012c39aa)}
+.logos img:first-child{height:64px}.logos img:last-child{height:51px}
+@font-face{font-family:Drog;src:url("$winfonts/DROGB.TTF")}
+@font-face{font-family:Frank;src:url("$root/fonts/FrankRuhlLibre[wght].ttf");font-weight:300 900}
+@font-face{font-family:Sec;src:url("$root/fonts/SecularOne-Regular.ttf")}
+</style><body>
+<img class="f bg" src="$layers/bg.jpg"><div class="f gl"></div><div class="f dk"></div>
+<img class="f" src="$root/assets/textures/dust.png" style="mix-blend-mode:screen;opacity:.6">
+<svg class="f" id="s" style="filter:drop-shadow(0 12px 14px #000b)"></svg>
+<div class="logos"><img src="$root/assets/logos/emblem_light.png"><img src="$root/assets/logos/wordmark_light.png"></div>
+<img class="toa" id="toa" src="$root/assets/logos/toameyha_light.png">
+<img class="f" src="$layers/speaker.png">
+<script src="$common"></script><script>
+window.WS={T:-6};const D=$data;
+const TF=D.variant||"Drog";
+Promise.all([document.fonts.load((/^\d/.test(TF)?TF.replace(" "," 200px "):"200px "+TF),"ה"),document.fonts.load("900 200px T","ה"),document.fonts.load("800 200px B","ה")]).then(()=>{
+ {const im=toa,go=()=>{im.style.left=(56+Math.min(600,room(D,56,600,20,140))-im.offsetWidth)+"px"};im.complete?go():im.onload=go}
+ const w=room(D,56,600,170,530);
+ const G=()=>{const g=document.createElementNS(NS,"g");g.setAttribute("transform","translate(0 0)");s.appendChild(g);return g};
+ const a=G();
+ const st=fitStack(a,D.lines,TF,{x:56,y:168,w,h:370},{layers:["t"],gap:34,maxY:1.12,maxX:1.15,capMax:215,valign:"center"});
+ [...a.children].filter(e=>e.classList.contains("st")).reverse().forEach(e=>a.prepend(e));
+ [...a.children].filter(e=>e.classList.contains("t")).slice(1).forEach(e=>e.setAttribute("class","t2"));
+ const r=ink(D.rabbi,"800 B"),W=Math.min(room(D,56,560,550,670),r.w*40/r.cap+72),x=56,b=G();
+ b.innerHTML='<rect x="'+x+'" y="566" width="'+W+'" height="78" rx="10" fill="#9a6b42"/>';
+ fitLine(b,D.rabbi,"800 B",{x:x+32,y:566,w:W-64,h:76},{cls:"w",align:"center",maxY:1});
+ if(D.kicker)fitLine(s,D.kicker,"800 B",{x:56,y:150,w:560,h:30},{cls:"w",align:"right"});
+});
+</script>

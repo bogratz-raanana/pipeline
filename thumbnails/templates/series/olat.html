@@ -1,0 +1,28 @@
+<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0} html,body{width:1280px;height:720px;overflow:hidden;background:#111}
+.f{position:absolute;inset:0;width:1280px;height:720px} .bg{object-fit:cover}
+.logos{position:absolute;display:flex;align-items:center;direction:ltr}
+@font-face{font-family:T;src:url("$winfonts/HADASAHB.TTF")}
+.dk{background:linear-gradient(to right,#0b2526e0 10%,#0f2d2fa8 42%,#0f2d2f40 64%,#0f2d2f00 84%),radial-gradient(900px 640px at 64% 40%,#0000 55%,#0a1013b0)}
+.ray{background:conic-gradient(from 205deg at 104% -14%,#ffe6a800 0deg,#ffe6a88c 9deg,#ffe6a800 16deg,#ffe6a866 24deg,#ffe6a800 33deg,#ffe6a87a 41deg,#ffe6a800 52deg,#ffe6a800 360deg);filter:blur(9px);-webkit-mask:linear-gradient(to right,#0004 25%,#000 60%);mix-blend-mode:screen}
+.t{fill:url(#gold)} .k{fill:#f2dfb0}.w{fill:#fbf4e2}
+.logos{left:64px;bottom:34px;gap:18px;filter:drop-shadow(0 2px 6px #000a)}
+.logos img:first-child{height:80px}.logos img:last-child{height:66px}
+.sp{filter:drop-shadow(0 6px 30px #0a1013aa)}
+</style><body>
+<img class="f bg" src="$layers/bg.jpg"><div class="f dk"></div><div class="f ray"></div>
+<img class="f" src="$root/assets/textures/dust.png" style="mix-blend-mode:screen">
+<svg class="f" id="s" style="filter:drop-shadow(0 3px 1px #1c0f00a0) drop-shadow(0 12px 22px #000a)"><defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff6d8"/><stop offset=".42" stop-color="#f3d48a"/><stop offset=".56" stop-color="#cf9a3f"/><stop offset=".72" stop-color="#f7e2a6"/><stop offset="1" stop-color="#d8a850"/></linearGradient></defs></svg>
+<div class="logos"><img src="$root/assets/logos/emblem_light.png"><img src="$root/assets/logos/wordmark_light.png"></div>
+<img class="f sp" src="$layers/speaker.png">
+<script src="$common"></script><script>
+const D=$data;
+document.fonts.load("200px T","ה").then(()=>{
+ const x=64,w=room(D,64,570,60,500);
+ const k=fitLine(s,D.kicker,"T",{x,y:62,w,h:36},{cls:"k",align:"right"});
+ const r=document.createElementNS(NS,"rect");r.setAttribute("x",x);r.setAttribute("y",80);r.setAttribute("width",Math.max(0,k.x-x-22));r.setAttribute("height",2);r.setAttribute("fill","#d8a850");s.appendChild(r);
+ fitStack(s,D.lines,"T",{x,y:132,w,h:350},{cls:"t",gap:30,maxY:1.25,maxX:1.2,capMax:210,valign:"center"});
+ fitLine(s,D.rabbi,"T",{x,y:520,w:room(D,x,w,510,590),h:42},{cls:"w",align:"right"});
+});
+</script>
