@@ -5,7 +5,7 @@ lesson and returns the clips it made; this pipeline never cuts or uploads a Shor
 
   request.json   {"contract": 1, "request_id", "lesson_code", "title", "video_path", "raw_video_path",
                   "transcript_path", "intro_seconds", "cut_start", "cut_end", "moments": [...],
-                  "rabbi", "series", "output_dir"}
+                  "rabbi", "series", "output_dir", "outro_path"}
   response.json  {"contract": 1, "request_id", "status": "ok" | "error",
                   "clips": [{"path", "title", "start", "end"}], "error": "message or null"}
 
@@ -14,7 +14,8 @@ as it came from the phone and `transcript_path` is the word-timed transcript of 
 (`transcript.json`: segments with words, on the raw timeline). A moment has both timelines:
 `start`/`end` on the finished video and `raw_start`/`raw_end` on the recording
 (raw = finished - intro_seconds + cut_start). `moments` are only the AI's suggestions: the Shorts system
-may ignore them and choose by itself from the transcript.
+may ignore them and choose by itself from the transcript. `outro_path` (absolute, or null) is the vertical
+clip to put at the end of every Short (`[shorts] outro_path` in config.toml).
 
 An accepted clip is a real file inside `output_dir`. Anything else becomes a `ShortsError` VALUE:
 a Shorts problem never touches the lesson.
@@ -57,6 +58,7 @@ class ShortsRequest:
     moments: tuple[Moment, ...] = ()
     rabbi: str | None = None
     series: str | None = None
+    outro_path: str | None = None  # the closing clip of every Short; None = none
 
     def to_json(self) -> str:
         data = asdict(self)

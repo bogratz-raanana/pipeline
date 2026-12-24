@@ -208,3 +208,28 @@ def test_the_config_wants_a_list_of_words(tmp_path):
     bad.write_text('[shorts]\ncommand = "python x.py"\n', encoding="utf-8")
     with pytest.raises(ValueError, match="list of non-empty strings"):
         load_config(bad, tmp_path / "d")
+
+
+def test_the_request_names_the_shorts_outro_only_when_the_file_is_there(rig, tmp_path):  # noqa: F811
+    from dataclasses import replace
+
+    ctx = rig
+    _, lesson = to_review(ctx)
+    lesson = ctx.db.get_lesson(lesson.id)
+    assert build_request(ctx.cfg, ctx.db, lesson).outro_path is None  # not configured
+    outro = tmp_path / "shorts_outro.mp4"
+    cfg = replace(ctx.cfg, shorts=replace(ctx.cfg.shorts, outro_path=str(outro)))
+    assert build_request(cfg, ctx.db, lesson).outro_path is None  # configured, but the file is missing
+    outro.write_bytes(b"video")
+    request = build_request(cfg, ctx.db, lesson)
+    assert request.outro_path == str(outro.resolve())
+    assert json.loads(request.to_json())["outro_path"] == str(outro.resolve())
+
+
+def test_the_shorts_outro_is_read_from_config(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('[shorts]\noutro_path = "assets/shorts_outro.mp4"\n', encoding="utf-8")
+    assert load_config(path, data_dir=tmp_path).shorts.outro_path == "assets/shorts_outro.mp4"
+    path.write_text("[shorts]\noutro_path = 3\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="outro_path"):
+        load_config(path, data_dir=tmp_path)

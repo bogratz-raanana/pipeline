@@ -111,6 +111,7 @@ class ShortsConfig:
     # the command then only writes request.json for it to read.
     command: tuple[str, ...] = ()  # e.g. ["python", "D:/shorts/make_shorts.py"]; gets request.json's path last
     timeout_s: float = 1800.0
+    outro_path: str = ""  # a vertical clip the Shorts system puts at the end of every Short; empty = none
 
 
 THUMBNAIL_MODES = ("youtube", "provider")
@@ -227,7 +228,10 @@ def _shorts_config(raw: dict) -> ShortsConfig:
     command = raw.get("command", [])
     if not isinstance(command, list) or not all(isinstance(x, str) and x for x in command):
         raise ValueError('[shorts] command must be a list of non-empty strings, e.g. ["python", "make_shorts.py"]')
-    return ShortsConfig(tuple(command), float(raw.get("timeout_s", ShortsConfig().timeout_s)))
+    outro = raw.get("outro_path", "")
+    if not isinstance(outro, str):
+        raise ValueError("[shorts] outro_path must be a path in quotes")
+    return ShortsConfig(tuple(command), float(raw.get("timeout_s", ShortsConfig().timeout_s)), outro)
 
 
 def _google_config(raw: dict) -> GoogleSpeechConfig:

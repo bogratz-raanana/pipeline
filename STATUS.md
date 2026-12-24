@@ -2,6 +2,11 @@
 
 Updated 2026-12-03 (beit midrash PC set up, first real iPhone run; see below). Written 2026-12-02. Branch `phase1-skeleton`, pushed up to `00deba9`. Commit `d17d03f` (Phase 20: corrections + review page) is committed locally but NOT pushed (GitHub kept answering "Connection was reset"; Shalev approved the push, retry it). Re-check `git status`, `uv run shiur status` and the service before acting.
 
+## New intro and Shorts outro, 2026-12-24 (built, not committed; this PC only)
+- `[edit] intro_path` and `outro_path` = `assets/intro_bm_2026.mp4` (8 s, 1920x1080 50 fps, made in `fast_intro/`). Old: `assets/intro_el3_3d_cream.mp4`.
+- New `[shorts] outro_path` = `assets/shorts_outro.mp4` (3 s, 1080x1920 card fan, Shalev chose it; sound = ElevenLabs Music take "el2", boom on the logo at 1.463 s, -16 LUFS. Source: `fast_intro/outro_short_B_el2.mp4`, script `fast_intro/work/make_outro_el.py`). It goes out as `outro_path` in `request.json` (absolute, null when missing); the Shorts system must append it. Code: `config.py` (ShortsConfig), `shorts/contract.py`, `shorts/request.py`, `doctor.py`, `portable.py`, docs + 2 tests. Suite: 1484 passed, 1 failed (`test_the_cable_needs_no_phone_folder`: pymobiledevice3 not installed on this PC).
+- The beit midrash PC still has the old intro: bring the two files and the config lines there.
+
 ## Decisions of Shalev, 2026-12-02 (recorded in `PLAN.md`)
 No OneDrive archive (Phase 15) and no subtitles (Phase 17). Shorts: HE will build a separate Shorts system and connect it later, so this project only leaves a doorway: `shiur shorts CODE [--request-only]`, `[shorts] command` in config, `src/shiur/shorts/`, `docs/SHORTS_CONTRACT.md`, `tests/test_shorts.py` (built, not committed; tried read-only on BM-2026-0002's real data, nothing written there).
 

@@ -40,6 +40,7 @@ def build_request(cfg: Config, db: Database, lesson: Lesson, catalog=None) -> Sh
         raw = None
     transcript = work / "transcript.json"
     runs = int((lesson.data.get("shorts") or {}).get("runs", 0)) + 1
+    outro = Path(cfg.shorts.outro_path).resolve() if cfg.shorts.outro_path else None
     names = getattr(catalog, "rabbis", {}) if catalog else {}
     series = getattr(catalog, "series", {}) if catalog else {}
     return ShortsRequest(
@@ -56,4 +57,5 @@ def build_request(cfg: Config, db: Database, lesson: Lesson, catalog=None) -> Sh
         moments=tuple(moments),
         rabbi=names.get(meta.get("rabbi_id") or ""),
         series=series[meta["series_id"]].name if meta.get("series_id") in series else None,
+        outro_path=str(outro) if outro is not None and outro.is_file() else None,
     )

@@ -30,6 +30,7 @@ by itself yet, so a Short problem can never touch a lesson). Later it can be cal
       "intro_seconds": 7.0, "cut_start": 0.0, "cut_end": 2897.2,
       "output_dir": ".../work/BM-2026-0002/shorts",
       "rabbi": "הרב ..." , "series": "..." ,       // null when unknown
+      "outro_path": ".../assets/shorts_outro.mp4", // put this clip at the end of every Short (null = none)
       "moments": [                                // the AI's suggestions: use them or ignore them
         {"start": 903.0, "end": 943.0, "raw_start": 900.0, "raw_end": 940.0, "title": "...", "why": "..."}
       ]

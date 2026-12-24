@@ -84,7 +84,8 @@ class PackReport:
 def _wanted(cfg: Config, config_path: Path | None) -> list[str]:
     names = [str(config_path)] if config_path else []
     s, e = cfg.source, cfg.edit
-    names += [s.catalog_path, s.style_guide_path, e.intro_path, e.outro_path, e.logo_path, "past_titles.txt"]
+    names += [s.catalog_path, s.style_guide_path, e.intro_path, e.outro_path, e.logo_path, cfg.shorts.outro_path,
+              "past_titles.txt"]
     return [n for n in dict.fromkeys(names) if n]
 
 

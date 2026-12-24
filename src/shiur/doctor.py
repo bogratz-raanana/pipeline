@@ -66,6 +66,10 @@ def check(cfg: Config, store: SecretStore, which=shutil.which) -> list[tuple[str
             ok = Path(value).is_dir() if must_be_dir else Path(value).is_file()
             add(OK if ok else BAD, f"{label}: " + ("found" if ok else f"{value} does not exist"))
     e = cfg.edit
+    if cfg.shorts.outro_path and not Path(cfg.shorts.outro_path).is_file():
+        add(BAD, f"[shorts] outro_path: {cfg.shorts.outro_path} does not exist")
+    elif cfg.shorts.outro_path:
+        add(OK, "[shorts] outro_path: found")
     for label, value in (("[edit] intro_path", e.intro_path), ("[edit] outro_path", e.outro_path), ("[edit] logo_path", e.logo_path)):
         if not value:
             add(WARN, f"{label}: not set (the video gets none)")
