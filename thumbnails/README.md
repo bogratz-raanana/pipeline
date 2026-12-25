@@ -32,6 +32,7 @@ Run with `thumbnails\.venv\Scripts\python.exe`:
 | `thumbnails/tools/series.py --out thumbnails/out/final [ids…]` | render (no ids = all); writes `<id>_<series>.png` and a `_320.png` preview |
 | `thumbnails/tools/stills.py ID [lesson.mp4]` | bring stills, from YouTube or from a video file |
 | `thumbnails/tools/faces.py ID…` | sheet of the faces in the stills, to choose from (`out/faces_*.jpg`) |
+| `thumbnails/tools/yt_check.py [ids…]` | does YouTube show our picture? compares with `out/final`, changes nothing |
 
 A new lesson: `stills.py`, add an entry to `configs/lessons.json`, `faces.py` to choose its `frame`, `series.py`, then **look at the PNG and at
 the 320px preview**.
@@ -63,6 +64,7 @@ The design ids are in `lessons.json` (`canva`), the folder of each series in `ca
 
 vidIQ connector, `vidiq_update_video_thumbnail` (5 credits a video, owner sign-in needed). It takes an HTTPS address:
 `export-design` from Canva as JPG 1280×720 gives one. Only when Shalev asks.
+Do one, run `yt_check.py` on it, then the rest and `yt_check.py` again. All 50 matched on 2026-12-24.
 **After that, `maxresdefault.jpg` of the video is our own thumbnail**, no longer a still of the lesson. This is why the
 original stills are kept in `assets/frames`.
 
