@@ -14,6 +14,7 @@ assets/*
 # the 2026 intro and the Shorts outro travel with the code (Shalev's choice, 2026-12-24)
 !assets/intro_bm_2026.mp4
 !assets/shorts_outro.mp4
+!assets/outro_bm_2026.mp4
 STYLE_GUIDE.md
 transfer/
 *.pack
