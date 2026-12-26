@@ -3,9 +3,9 @@
 Updated 2026-12-03 (beit midrash PC set up, first real iPhone run; see below). Written 2026-12-02. Branch `phase1-skeleton`, pushed up to `00deba9`. Commit `d17d03f` (Phase 20: corrections + review page) is committed locally but NOT pushed (GitHub kept answering "Connection was reset"; Shalev approved the push, retry it). Re-check `git status`, `uv run shiur status` and the service before acting.
 
 ## Thumbnail system, 2026-12-24 (branch `thumbnails`, pushed, not merged)
-- `thumbnails/`: the renderer of the channel's approved thumbnails (50 lessons, five series looks), with its own Python environment, `requirements.txt` and guide (`thumbnails/README.md`). It needs Chrome and three Office fonts that are not in the repo; the four Carlebach portrait files are also left out (a photographer's picture, public repo) and must be copied by hand. Five lessons rendered from a clean checkout are pixel-identical to the approved pictures.
+- `thumbnails/`: the renderer of the channel's approved thumbnails (77 lessons, six series looks), with its own Python environment, `requirements.txt` and guide (`thumbnails/README.md`). It needs Chrome and three Office fonts that are not in the repo; the four Carlebach portrait files are also left out (a photographer's picture, public repo) and must be copied by hand. Five lessons rendered from a clean checkout are pixel-identical to the approved pictures.
 - New `[thumbnail] command` and `timeout_s` (`config.py`, `context.py`): the external provider existed but nothing connected it. `thumbnails/answer.py` answers contract v1, tried end to end on one lesson. It answers only for a lesson with an entry in `thumbnails/configs/lessons.json`; otherwise the placeholder is used.
-- All 50 are set on YouTube since 2026-12-24 (through Canva and vidIQ, not by the pipeline); `thumbnails/tools/yt_check.py` compares YouTube with the rendered files.
+- All 77 are set on YouTube since 2026-12-25 (through Canva and vidIQ, not by the pipeline); `thumbnails/tools/yt_check.py` compares YouTube with the rendered files.
 - Suite: 1494 passed, 1 skipped, 1 failed (`test_the_cable_needs_no_phone_folder`: pymobiledevice3 is not installed on this PC, as before).
 - The live `config.toml` still says `mode = "youtube"`: nothing changes there until Shalev sets `mode = "provider"` and the command. Not tried in a real service run.
 

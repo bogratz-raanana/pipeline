@@ -33,6 +33,7 @@ LOOK = {
     "carlebach": dict(head_x=915, head_top=58, blur=1.2, column=590, max_x=985),
     "olat":      dict(head_x=900, head_top=66, blur=2.4, column=580, max_x=975),
     "toameyha":  dict(head_x=900, head_top=48, blur=7.0, column=600, max_x=960),
+    "maharal":   dict(head_x=930, head_top=60, blur=2.0, column=600, max_x=1000),
 }
 
 
@@ -118,6 +119,8 @@ def grade(x, style, who):
         if who == "bg":
             return split_tone(contrast(sat(x, .85), 1.1) * .62, (.03, .13, .14), (.70, .80, .72), .52)
         return contrast(sat(x, 1.12), 1.12) * 1.03
+    if style == "maharal":                                  # his room is not shown: the tomb is behind him
+        return x if who == "bg" else contrast(sat(x, 1.08), 1.12) * np.array([1.0, 1.02, 1.05])
     if style == "toameyha":
         if who == "bg":
             return split_tone(contrast(x, 1.05) * .74, (.01, .24, .31), (.98, .74, .48), .66)
@@ -128,6 +131,7 @@ def grade(x, style, who):
 RIM = {  # side light on the rabbi's edge: colour from the left, colour from the right, strength
     "orot": ((1.0, .80, .50), (.55, .75, 1.0), .30),
     "olat": ((1.0, .82, .48), (.45, .90, .88), .22),
+    "maharal": ((.35, .68, 1.0), (.45, .78, 1.0), .42),
     "toameyha": ((.45, .85, .95), (1.0, .80, .55), .30),
 }
 

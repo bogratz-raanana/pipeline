@@ -30,6 +30,12 @@
    "palette": "charcoal",
    "folder": "טועמיה",
    "canva_folder_id": "FAHeTNH9mp8"
+  },
+  "maharal": {
+   "rabbi": "הרב בנימין טבדי",
+   "palette": "royal",
+   "folder": "מהר״ל",
+   "canva_folder_id": "FAHeuxgqe-w"
   }
  },
  "lessons": [
@@ -926,6 +932,349 @@
     "כשקשה?"
    ],
    "canva": "DAHcmyGJRdo"
+  },
+  {
+   "id": "5xSsC1_3H08",
+   "series": "maharal",
+   "kicker": "תורת המהר״ל",
+   "headline": [
+    "באר",
+    "הגולה"
+   ],
+   "frame": "5xSsC1_3H08_maxres.jpg",
+   "canva": "DAHeu0TiPzc"
+  },
+  {
+   "id": "LvixV7ezHFM",
+   "series": "maharal",
+   "kicker": "תפארת ישראל",
+   "headline": [
+    "הקדמה",
+    "שיעור 1"
+   ],
+   "frame": "LsHwaNN1PbA_alt1.jpg",
+   "canva": "DAHeu1U8TtE"
+  },
+  {
+   "id": "1nsO__3mTD0",
+   "series": "maharal",
+   "kicker": "תפארת ישראל",
+   "headline": [
+    "הקדמה",
+    "שיעור 2"
+   ],
+   "frame": "1nsO__3mTD0_alt3.jpg",
+   "drop": [
+    [
+     [
+      803,
+      514
+     ],
+     [
+      1280,
+      514
+     ],
+     [
+      1280,
+      720
+     ],
+     [
+      803,
+      720
+     ]
+    ]
+   ],
+   "canva": "DAHeu197sbw"
+  },
+  {
+   "id": "xEMOQWyftXk",
+   "series": "maharal",
+   "kicker": "תפארת ישראל",
+   "headline": [
+    "הקדמה",
+    "שיעור 3"
+   ],
+   "canva": "DAHeu7UWymo"
+  },
+  {
+   "id": "J-rK7meyDI8",
+   "series": "maharal",
+   "kicker": "תפארת ישראל",
+   "headline": [
+    "הקדמה",
+    "שיעור 4"
+   ],
+   "frame": "QI4XGeZ7AjM_alt3.jpg",
+   "canva": "DAHeu4dhJKw"
+  },
+  {
+   "id": "QI4XGeZ7AjM",
+   "series": "maharal",
+   "kicker": "תפארת ישראל",
+   "headline": [
+    "הקדמה",
+    "שיעור 5"
+   ],
+   "frame": "QI4XGeZ7AjM_alt1.jpg",
+   "canva": "DAHeu8PSATQ"
+  },
+  {
+   "id": "LsHwaNN1PbA",
+   "series": "maharal",
+   "kicker": "תפארת ישראל",
+   "headline": [
+    "סוף ההקדמה",
+    "שיעור 6"
+   ],
+   "frame": "LsHwaNN1PbA_alt3.jpg",
+   "canva": "DAHeu99riro"
+  },
+  {
+   "id": "C6PxjoZ5HM8",
+   "series": "maharal",
+   "kicker": "תפארת ישראל",
+   "headline": [
+    "פרק א׳",
+    "שיעור 7"
+   ],
+   "frame": "C6PxjoZ5HM8_alt1.jpg",
+   "canva": "DAHeuzD71oU"
+  },
+  {
+   "id": "BdJVIzXaRGA",
+   "series": "maharal",
+   "kicker": "תפארת ישראל",
+   "headline": [
+    "פרק א׳",
+    "שיעור 8"
+   ],
+   "frame": "BdJVIzXaRGA_alt1.jpg",
+   "canva": "DAHeu39uyeI"
+  },
+  {
+   "id": "7_2K2mBcWw0",
+   "series": "maharal",
+   "kicker": "תפארת ישראל",
+   "headline": [
+    "פרק א׳",
+    "שיעור 9"
+   ],
+   "frame": "7_2K2mBcWw0_alt3.jpg",
+   "drop": [
+    [
+     [
+      718,
+      214
+     ],
+     [
+      724,
+      206
+     ],
+     [
+      742,
+      206
+     ],
+     [
+      742,
+      254
+     ],
+     [
+      718,
+      254
+     ],
+     [
+      719,
+      238
+     ]
+    ]
+   ],
+   "canva": "DAHeu6eK78E"
+  },
+  {
+   "id": "8cnrN761Dn4",
+   "series": "maharal",
+   "kicker": "תפארת ישראל",
+   "headline": [
+    "פרק א׳",
+    "שיעור 10"
+   ],
+   "frame": "8cnrN761Dn4_alt3.jpg",
+   "canva": "DAHeu90BG8w"
+  },
+  {
+   "id": "p-2A7kkDZ3Y",
+   "series": "maharal",
+   "kicker": "תפארת ישראל",
+   "headline": [
+    "פרק א׳",
+    "שיעור 11"
+   ],
+   "frame": "p-2A7kkDZ3Y_alt3.jpg",
+   "canva": "DAHeuw95udI"
+  },
+  {
+   "id": "5Tn-HfEXQ4Q",
+   "series": "maharal",
+   "kicker": "תפארת ישראל",
+   "headline": [
+    "פרק ב׳",
+    "שיעור 11"
+   ],
+   "frame": "LsHwaNN1PbA_maxres.jpg",
+   "canva": "DAHeuw1KtBQ"
+  },
+  {
+   "id": "BllrX-3klys",
+   "series": "maharal",
+   "kicker": "נתיבות עולם",
+   "headline": [
+    "נתיב התשובה",
+    "פרק א׳ שיעור 3"
+   ],
+   "frame": "5xSsC1_3H08_alt1.jpg",
+   "canva": "DAHeuzBGQvM"
+  },
+  {
+   "id": "7qE7R2OLx5k",
+   "series": "maharal",
+   "kicker": "נתיב אהבת ה׳",
+   "headline": [
+    "בכל נפשך",
+    "ובכל מאודך"
+   ],
+   "frame": "z2ODQ99HQVY_alt3.jpg",
+   "canva": "DAHeu0qwyS8"
+  },
+  {
+   "id": "WKhjZZzMQo8",
+   "series": "maharal",
+   "kicker": "נתיבות עולם",
+   "headline": [
+    "אהבת ה׳",
+    "פרק ב׳"
+   ],
+   "frame": "P5gVNER-MJ8_alt1.jpg",
+   "canva": "DAHeu4sDJXs"
+  },
+  {
+   "id": "P5gVNER-MJ8",
+   "series": "maharal",
+   "kicker": "נתיבות עולם",
+   "headline": [
+    "אהבת ה׳"
+   ],
+   "canva": "DAHeux6NWi8"
+  },
+  {
+   "id": "R_u5SkGitnY",
+   "series": "maharal",
+   "kicker": "באר הגולה",
+   "headline": [
+    "ערך האדם",
+    "ומשמעות הדורות"
+   ],
+   "frame": "R_u5SkGitnY_alt3.jpg",
+   "canva": "DAHeu9WUSqw"
+  },
+  {
+   "id": "WNmkYLeSuqY",
+   "series": "maharal",
+   "kicker": "תורת המהר״ל",
+   "headline": [
+    "3 יסודות",
+    "דרכי הלימוד"
+   ],
+   "frame": "WNmkYLeSuqY_alt1.jpg",
+   "canva": "DAHeuza90Fo"
+  },
+  {
+   "id": "inU36tUM5Tg",
+   "series": "maharal",
+   "kicker": "באמת מבינים",
+   "headline": [
+    "מהי",
+    "תשובה?"
+   ],
+   "frame": "inU36tUM5Tg_alt1.jpg",
+   "canva": "DAHeu6W-JKQ"
+  },
+  {
+   "id": "Bl_4Kn6I4k4",
+   "series": "maharal",
+   "kicker": "היחס בין",
+   "headline": [
+    "מוסר",
+    "להלכה"
+   ],
+   "canva": "DAHeu_54UTM"
+  },
+  {
+   "id": "z2ODQ99HQVY",
+   "series": "maharal",
+   "kicker": "ט״ו בשבט",
+   "headline": [
+    "איך זה קשור",
+    "לשידוכים"
+   ],
+   "canva": "DAHeu2k3eIc"
+  },
+  {
+   "id": "fc8sNMghI_o",
+   "series": "maharal",
+   "kicker": "",
+   "headline": [
+    "ימי",
+    "השובבי״ם"
+   ],
+   "frame": "BdJVIzXaRGA_maxres.jpg",
+   "canva": "DAHeu75AiHM"
+  },
+  {
+   "id": "EgSn1HsBXhA",
+   "series": "maharal",
+   "kicker": "ראש השנה",
+   "headline": [
+    "על מי ועל מה",
+    "נידונים"
+   ],
+   "canva": "DAHeu6FiY2w"
+  },
+  {
+   "id": "JjbCR-9rzUQ",
+   "series": "maharal",
+   "kicker": "הכנה לשבועות",
+   "headline": [
+    "לדמותו של",
+    "רב יוסף"
+   ],
+   "frame": "BdJVIzXaRGA_alt3.jpg",
+   "canva": "DAHeu6wpJvA"
+  },
+  {
+   "id": "jTtvCHEXC0g",
+   "series": "toameyha",
+   "kicker": "",
+   "headline": [
+    "סוד התשובה",
+    "האמיתי!"
+   ],
+   "rabbi": "הרב בנימין טבדי",
+   "frame": "jTtvCHEXC0g_alt3.jpg",
+   "waist": 430,
+   "canva": "DAHeu9qQfL4"
+  },
+  {
+   "id": "TbjGrKBhUVo",
+   "series": "toameyha",
+   "kicker": "",
+   "headline": [
+    "תחיית המתים",
+    "של מדינת ישראל"
+   ],
+   "rabbi": "הרב בנימין טבדי",
+   "frame": "TbjGrKBhUVo_alt1.jpg",
+   "waist": 570,
+   "canva": "DAHeu60A0so"
   }
  ]
 }

@@ -1,0 +1,41 @@
+<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0} html,body{width:1280px;height:720px;overflow:hidden;background:#05070b}
+.f{position:absolute;inset:0;width:1280px;height:720px}
+@font-face{font-family:T;src:url("$winfonts/HADASAHB.TTF")}
+.black{background:url("$root/assets/textures/mh_black.jpg") 0 0/1280px 720px}
+.scene{background:url("$root/assets/textures/mh_scene.jpg") no-repeat 262px -6px/1190px auto;-webkit-mask:linear-gradient(to right,#0000 330px,#000 600px)}
+.glow{background:radial-gradient(520px 480px at 960px 250px,#3d9bff88,#1b6fd644 45%,#0000 75%);mix-blend-mode:screen}
+.vig{background:radial-gradient(300px 260px at 1215px 440px,#020610f0,#020610b0 45%,#02061000),linear-gradient(to left,#02050ce0,#02050c00 190px),linear-gradient(0deg,#03060cd0,#03060c00 34%),radial-gradient(900px 640px at 60% 42%,#0000 55%,#02040aa8)}
+.plate{position:absolute;background:url("$root/assets/textures/mh_plate.jpg") 0 0/640px auto;box-shadow:0 0 0 3px #0a0e15,0 0 0 6px #dfe6ef,0 0 0 8px #6d7a8c,0 16px 40px #000c,inset 0 0 60px #03245ccc}
+.plate:after{content:"";position:absolute;inset:9px;border:2px solid #dcebffa0}
+.lion{position:absolute;filter:drop-shadow(0 6px 14px #000c)}
+.t{fill:url(#silver)} .k{fill:#a9d5ff}.w{fill:#f3f7fc}
+.logos{position:absolute;display:flex;align-items:center;direction:ltr;left:48px;bottom:26px;gap:18px;filter:drop-shadow(0 2px 6px #000a)}
+.logos img:first-child{height:80px}.logos img:last-child{height:66px}
+.sp{filter:drop-shadow(0 0 26px #02060fcc)}
+</style><body>
+<div class="f black"></div><div class="f scene"></div><div class="f glow" id="glow"></div><div class="f vig"></div>
+<div class="plate" id="plate"></div><img class="lion" id="lion" src="$root/assets/textures/mh_lion.png">
+<svg class="f" id="s" style="filter:drop-shadow(0 2px 0 #04235c) drop-shadow(0 8px 14px #00143cb0)"><defs><linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#eef3f9"/><stop offset="1" stop-color="#b9c6d6"/></linearGradient></defs></svg>
+<svg class="f" id="q" style="filter:drop-shadow(0 2px 5px #000)"></svg>
+<div class="logos"><img src="$root/assets/logos/emblem_light.png"><img src="$root/assets/logos/wordmark_light.png"></div>
+<img class="f sp" src="$layers/speaker.png">
+<script src="$common"></script><script>
+const D=$data;
+document.fonts.load("200px T","ה").then(()=>{
+ const x=48,top=186,h=296,w=Math.min(560,room(D,x,580,top,top+h,26));
+ Object.assign(plate.style,{left:x+"px",top:top+"px",width:w+"px",height:h+"px"});
+ // the lion hangs on the plate's upper edge, like the emblem on the binding; the book's two words stand on his sides
+ const lh=176,lw=lh*880/1016;Object.assign(lion.style,{height:lh+"px",left:x+w/2-lw/2+"px",top:"22px"});
+ fitStack(s,D.lines,"T",{x:x+34,y:top+28,w:w-68,h:h-50},{cls:"t",gap:22,maxY:1.2,maxX:1.15,capMax:190,valign:"center",align:"center"});
+ if(D.kicker){const ws=D.kicker.split(" "),half=(w-lw)/2-22,kh=Math.min(48,...ws.map(t=>half/ink(t,"T").w*ink(t,"T").cap));
+ fitLine(q,ws[0],"T",{x:x+w-half,y:100,w:half,h:kh},{cls:"k",align:"center",valign:"top"});
+ fitLine(q,ws.slice(1).join(" "),"T",{x,y:100,w:half,h:kh},{cls:"k",align:"center",valign:"top"});}
+ const nw=Math.min(w,room(D,x,w,505,575,20)),n=fitLine(q,D.rabbi,"T",{x:x+26,y:524,w:nw-52,h:36},{cls:"w",align:"center"});
+ // the name in the binding's silver frame: hollow corners
+ const a=n.x-28,b=n.x+n.w+28,c=506,d=576,r=12,f=document.createElementNS(NS,"path");
+ f.setAttribute("d",`M${a+r} ${c}H${b-r}A${r} ${r} 0 0 0 ${b} ${c+r}V${d-r}A${r} ${r} 0 0 0 ${b-r} ${d}H${a+r}A${r} ${r} 0 0 0 ${a} ${d-r}V${c+r}A${r} ${r} 0 0 0 ${a+r} ${c}Z`);
+ f.setAttribute("style","fill:#070b12b0;stroke:#c9d4e2;stroke-width:2.5");q.prepend(f);
+});
+</script>
